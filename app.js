@@ -1742,6 +1742,25 @@
     if (v) openVeil(v);
   });
 
+  var footLogin = el('foot-login');
+  if (footLogin) {
+    footLogin.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (location.hash !== '#admin') {
+        try { history.replaceState(null, '', location.pathname + location.search + '#admin'); }
+        catch (err) { location.hash = '#admin'; }
+      }
+      renderAdminBar();
+      window.scrollTo(0, 0);
+      var pinEl = el('pin-in');
+      if (pinEl) pinEl.focus();
+    });
+  }
+
+  window.addEventListener('hashchange', function () {
+    if (location.hash === '#admin' || location.hash === '') renderAdminBar();
+  });
+
   var yearEl = el('foot-year');
   if (yearEl) yearEl.textContent = String(new Date().getFullYear());
 

@@ -946,3 +946,12 @@ html[data-theme="dark"] .skip-link { color: #0a1014; }
 .person-when { font-size: 10.5px; color: var(--faint); }
 .person-acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .person-acts .btn { height: 30px; margin-top: 0; padding: 0 10px; font-size: 11px; }
+.foot-login { margin: 14px 0 0; }
+.foot-login a {
+  font-size: 11px;
+  color: var(--faint);
+  text-decoration: none;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 1px;
+}
+.foot-login a:hover { color: var(--gold); border-bottom-color: var(--gold-line); }
