@@ -368,7 +368,9 @@
     var noViolation = v.violation === 'unknown' && !v.violationRaw;
     var noOccupancy = v.occupancy === 'unknown' && !v.occupancyRaw;
     return '<tr>' +
-      '<td class="cell-villa" data-label="الفيلا"><span class="villa-num">' + esc(v.number) + '</span></td>' +
+      '<td class="cell-villa" data-label="الفيلا"><span class="villa-num">' + esc(v.number) + '</span>' +
+        (isEditor() ? '<button class="edit-btn" type="button" data-villa="' + esc(v.number) + '" aria-label="تعديل الفيلا ' + esc(v.number) + '">✎</button>' : '') +
+      '</td>' +
       '<td class="cell-delivery" data-label="التسليم">' + deliveryCell(v) + '</td>' +
       '<td ' + cls('cell-permit-start', !v.permitStart) + ' data-label="تصريح بداية">' + dateCell(v.permitStart) + '</td>' +
       '<td ' + cls('cell-permit-end', !v.permitEnd) + ' data-label="تصريح نهاية">' + dateCell(v.permitEnd) + '</td>' +
@@ -615,21 +617,28 @@
   function fetchLive(quiet) {
     if (!quiet) setBusy(true);
 
-    var url = CSV_URL + (CSV_URL.indexOf('?') === -1 ? '?' : '&') + 'cb=' + Date.now();
-    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, LIVE_TIMEOUT);
-
-    var req = fetch(url, {
-      cache: 'no-store',
-      credentials: 'omit',
-      signal: ctrl ? ctrl.signal : undefined
-    }).then(function (res) {
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      return res.text();
-    }).then(function (text) {
-      applyCsv(text);
-      state.source = 'live';
-      stampUpdated();
+    var req = new Promise(function (resolve, reject) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        settled = true;
+        reject(new Error('TIMEOUT'));
+      }, LIVE_TIMEOUT);
+      sbFetchVillas().then(function (text) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try {
+          applyCsv(text);
+          state.source = 'live';
+          stampUpdated();
+          resolve();
+        } catch (e) { reject(e); }
+      }, function (err) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      });
     });
 
     return new Promise(function (resolve) {
@@ -730,8 +739,301 @@
     }, { threshold: 0 }).observe(sentinel);
   }
 
+
+  /* ------------------------------------------------------------- editor */
+
+  var SB_URL = 'https://jrcjlpmwfufwovxphlvp.supabase.co';
+  var SB_KEY = 'sb_publishable_RpiqGg3IxSui9UuoExQQ_g_T1DIGWcd';
+  var OWNER_EMAIL = 'alkarmagates1@gmail.com';
+  var SESSION_KEY = 'ag-session';
+
+  var COLS = ['villa', 'band', 'delivery', 'permit_start', 'permit_end', 'finishing', 'violation', 'occupancy', 'notes'];
+  var CSV_HEAD = 'رقم الفيلا,القسم,التسليم,تصريح بداية,تصريح نهاية,حالة التشطيب,مخالفة,السكن,ملاحظات';
+
+  var session = null;
+  var veil = null;
+  var editing = null;
+
+  function csvCell(v) {
+    var t = v == null ? '' : String(v);
+    return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  }
+
+  function rowsToCsv(rows) {
+    var out = [CSV_HEAD];
+    rows.forEach(function (r) {
+      out.push(COLS.map(function (k) { return csvCell(r[k]); }).join(','));
+    });
+    return out.join('\n');
+  }
+
+  function sbFetchVillas() {
+    var url = SB_URL + '/rest/v1/villas?select=' + COLS.join(',') + '&order=villa.asc';
+    return fetch(url, {
+      cache: 'no-store',
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
+    }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }).then(function (rows) {
+      if (!rows || !rows.length) throw new Error('EMPTY_SHEET');
+      return rowsToCsv(rows);
+    });
+  }
+
+  function readSession() {
+    try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { session = null; }
+    return session;
+  }
+
+  function storeSession(s) {
+    session = s;
+    try {
+      if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+  }
+
+  function adoptAuthHash() {
+    var h = location.hash || '';
+    if (h.indexOf('access_token=') === -1) return false;
+    var q = {};
+    h.replace(/^#/, '').split('&').forEach(function (kv) {
+      var i = kv.indexOf('=');
+      if (i > 0) q[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1));
+    });
+    if (!q.access_token) return false;
+    storeSession({
+      access_token: q.access_token,
+      refresh_token: q.refresh_token || '',
+      expires_at: Date.now() + (parseInt(q.expires_in || '3600', 10) * 1000),
+      email: OWNER_EMAIL
+    });
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+    return true;
+  }
+
+  function refreshSession() {
+    if (!session || !session.refresh_token) return Promise.reject(new Error('NO_REFRESH'));
+    return fetch(SB_URL + '/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: session.refresh_token })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      storeSession({
+        access_token: d.access_token,
+        refresh_token: d.refresh_token,
+        expires_at: Date.now() + ((d.expires_in || 3600) * 1000),
+        email: OWNER_EMAIL
+      });
+      return session;
+    });
+  }
+
+  function validSession() {
+    if (!session || !session.access_token) return Promise.resolve(null);
+    if (session.expires_at && session.expires_at - 60000 > Date.now()) return Promise.resolve(session);
+    return refreshSession().catch(function () { storeSession(null); return null; });
+  }
+
+  function isEditor() {
+    return !!(session && session.access_token);
+  }
+
+  function sendMagicLink() {
+    return fetch(SB_URL + '/auth/v1/otp', {
+      method: 'POST',
+      headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: OWNER_EMAIL, create_user: true })
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
+      return true;
+    });
+  }
+
+  function patchVilla(villa, patch) {
+    return validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return fetch(SB_URL + '/rest/v1/villas?villa=eq.' + encodeURIComponent(villa), {
+        method: 'PATCH',
+        headers: {
+          apikey: SB_KEY,
+          Authorization: 'Bearer ' + s.access_token,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation'
+        },
+        body: JSON.stringify(patch)
+      });
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
+      return r.json();
+    });
+  }
+
+  /* --------------------------------------------------------- editor chrome */
+
+  function adminBar() {
+    var bar = el('admin-bar');
+    if (bar) return bar;
+    bar = document.createElement('div');
+    bar.id = 'admin-bar';
+    bar.className = 'admin-bar';
+    bar.hidden = true;
+    document.body.appendChild(bar);
+    return bar;
+  }
+
+  function renderAdminBar() {
+    var bar = adminBar();
+    if (isEditor()) {
+      bar.hidden = false;
+      bar.innerHTML = '<span class="admin-note">وضع التعديل مُفعَّل</span>' +
+        '<button class="btn btn--ghost admin-out" type="button" id="admin-out">خروج</button>';
+      el('admin-out').addEventListener('click', function () {
+        storeSession(null);
+        location.reload();
+      });
+      return;
+    }
+    if (location.hash === '#admin') {
+      bar.hidden = false;
+      bar.innerHTML = '<span class="admin-note">للدخول أرسل رابطاً إلى بريد المالك</span>' +
+        '<button class="btn admin-in" type="button" id="admin-in">إرسال رابط الدخول</button>';
+      el('admin-in').addEventListener('click', function () {
+        var btn = el('admin-in');
+        btn.disabled = true;
+        btn.textContent = 'جارٍ الإرسال…';
+        sendMagicLink().then(function () {
+          btn.textContent = 'تم الإرسال، راجع بريدك';
+        }, function (err) {
+          btn.disabled = false;
+          btn.textContent = 'تعذّر الإرسال، حاول مرة أخرى';
+        });
+      });
+      return;
+    }
+    bar.hidden = true;
+  }
+
+  function buildVeil() {
+    if (veil) return veil;
+    veil = document.createElement('div');
+    veil.className = 'veil';
+    veil.hidden = true;
+    veil.innerHTML =
+      '<div class="veil-card" role="dialog" aria-modal="true" aria-labelledby="veil-title">' +
+        '<h2 id="veil-title" class="veil-title">تعديل الفيلا <span id="veil-villa"></span></h2>' +
+        '<label class="fld"><span>التسليم</span><select id="f-delivery">' +
+          '<option value="متسلمة">متسلمة</option><option value="مش متسلمة">مش متسلمة</option>' +
+        '</select></label>' +
+        '<label class="fld"><span>تصريح بداية</span><input id="f-start" type="date" dir="ltr"></label>' +
+        '<label class="fld"><span>تصريح نهاية</span><input id="f-end" type="date" dir="ltr"></label>' +
+        '<label class="fld"><span>مخالفة</span><select id="f-violation">' +
+          '<option value="">—</option><option value="لأ">لأ</option><option value="أيوه">أيوه</option>' +
+        '</select></label>' +
+        '<label class="fld"><span>السكن</span><select id="f-occupancy">' +
+          '<option value="">—</option><option value="ساكنة">ساكنة</option><option value="فاضية">فاضية</option>' +
+        '</select></label>' +
+        '<label class="fld fld--wide"><span>ملاحظات</span><textarea id="f-notes" rows="3"></textarea></label>' +
+        '<p class="veil-msg" id="veil-msg" hidden></p>' +
+        '<div class="veil-actions">' +
+          '<button class="btn" type="button" id="veil-save">حفظ</button>' +
+          '<button class="btn btn--ghost" type="button" id="veil-cancel">إلغاء</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(veil);
+    el('veil-cancel').addEventListener('click', closeVeil);
+    veil.addEventListener('click', function (e) { if (e.target === veil) closeVeil(); });
+    el('veil-save').addEventListener('click', saveVeil);
+    return veil;
+  }
+
+  function isoDate(d) {
+    if (!d) return '';
+    var m = String(d).match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+    return '';
+  }
+
+  function closeVeil() {
+    if (veil) veil.hidden = true;
+    editing = null;
+  }
+
+  function openVeil(v) {
+    buildVeil();
+    editing = v;
+    el('veil-villa').textContent = v.number;
+    el('f-delivery').value = v.deliveryRaw || 'مش متسلمة';
+    el('f-start').value = isoDate(v.permitStartRaw);
+    el('f-end').value = isoDate(v.permitEndRaw);
+    el('f-violation').value = v.violationRaw === 'أيوه' || v.violationRaw === 'ايوه' ? 'أيوه' : (v.violation === 'no' ? 'لأ' : '');
+    el('f-occupancy').value = v.occupancy === 'occupied' ? 'ساكنة' : (v.occupancy === 'vacant' ? 'فاضية' : '');
+    el('f-notes').value = v.notes || '';
+    var msg = el('veil-msg');
+    msg.hidden = true;
+    veil.hidden = false;
+    el('f-delivery').focus();
+  }
+
+  function saveVeil() {
+    if (!editing) return;
+    var v = editing;
+    var patch = {
+      delivery: el('f-delivery').value || null,
+      permit_start: el('f-start').value || null,
+      permit_end: el('f-end').value || null,
+      violation: el('f-violation').value || null,
+      occupancy: el('f-occupancy').value || null,
+      notes: el('f-notes').value.trim() || null
+    };
+    var saveBtn = el('veil-save');
+    var msg = el('veil-msg');
+    saveBtn.disabled = true;
+    msg.hidden = true;
+    patchVilla(v.number, patch).then(function () {
+      v.deliveryRaw = patch.delivery || '';
+      v.delivery = classifyDelivery(v.deliveryRaw);
+      v.permitStartRaw = patch.permit_start || '';
+      v.permitStart = parseDate(v.permitStartRaw);
+      v.permitEndRaw = patch.permit_end || '';
+      v.permitEnd = parseDate(v.permitEndRaw);
+      v.violationRaw = patch.violation || '';
+      v.violation = classifyViolation(v.violationRaw);
+      v.occupancyRaw = patch.occupancy || '';
+      v.occupancy = classifyOccupancy(v.occupancyRaw);
+      v.notes = patch.notes || '';
+      saveBtn.disabled = false;
+      closeVeil();
+      renderStats();
+      renderBands();
+      applyFilters();
+    }, function (err) {
+      saveBtn.disabled = false;
+      msg.hidden = false;
+      msg.textContent = 'تعذّر الحفظ. ' + (String(err.message || '').indexOf('SIGNED_OUT') !== -1 ? 'انتهت الجلسة، أعد الدخول.' : 'حاول مرة أخرى.');
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    var b = e.target && e.target.closest ? e.target.closest('.edit-btn') : null;
+    if (!b) return;
+    e.preventDefault();
+    var num = b.getAttribute('data-villa');
+    var v = (state.villas || []).filter(function (x) { return x.number === num; })[0];
+    if (v) openVeil(v);
+  });
+
   var yearEl = el('foot-year');
   if (yearEl) yearEl.textContent = String(new Date().getFullYear());
 
-  load();
+  adoptAuthHash();
+  readSession();
+  validSession().then(function () {
+    renderAdminBar();
+    load();
+  });
 })();

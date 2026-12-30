@@ -747,3 +747,83 @@ tbody tr[hidden] { display: none; }
     transition-duration: .001ms !important;
   }
 }
+
+/* ---------------------------------------------------------------- editor */
+
+.admin-bar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 10px 16px;
+  background: #fffdf8;
+  border-top: 1px solid var(--gold-line);
+  box-shadow: 0 -6px 18px rgba(19, 26, 23, .07);
+}
+.admin-note { font-size: 12px; color: var(--muted); }
+
+.edit-btn {
+  margin-inline-start: 8px;
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--gold);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.edit-btn:hover { border-color: var(--gold-line); background: #fffaf0; }
+
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(19, 26, 23, .42);
+}
+.veil[hidden] { display: none; }
+
+.veil-card {
+  width: min(430px, 100%);
+  max-height: 88vh;
+  overflow: auto;
+  padding: 20px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  background: #fffdf8;
+  border: 1px solid var(--gold-line);
+  border-radius: 3px;
+  box-shadow: 0 18px 50px rgba(19, 26, 23, .18);
+}
+
+.veil-title { grid-column: 1 / -1; margin: 0 0 2px; font-size: 15px; color: var(--ink); }
+
+.fld { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+.fld--wide { grid-column: 1 / -1; }
+.fld select,
+.fld input,
+.fld textarea {
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.fld textarea { resize: vertical; }
+
+.veil-actions { grid-column: 1 / -1; display: flex; gap: 10px; margin-top: 4px; }
+.veil-msg { grid-column: 1 / -1; margin: 0; font-size: 12px; color: #a3372a; }
