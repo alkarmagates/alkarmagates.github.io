@@ -803,11 +803,13 @@
       if (i > 0) q[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1));
     });
     if (!q.access_token) return false;
+    var jw = null;
+    try { jw = JSON.parse(atob(q.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))); } catch (e) { jw = null; }
     storeSession({
       access_token: q.access_token,
       refresh_token: q.refresh_token || '',
       expires_at: Date.now() + (parseInt(q.expires_in || '3600', 10) * 1000),
-      email: OWNER_EMAIL
+      email: (jw && jw.email) || OWNER_EMAIL
     });
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
     return true;
@@ -827,7 +829,7 @@
         access_token: d.access_token,
         refresh_token: d.refresh_token,
         expires_at: Date.now() + ((d.expires_in || 3600) * 1000),
-        email: OWNER_EMAIL
+        email: (session && session.email) || OWNER_EMAIL
       });
       return session;
     });
@@ -843,11 +845,11 @@
     return !!(session && session.access_token);
   }
 
-  function sendMagicLink() {
+  function sendMagicLink(email) {
     return fetch(SB_URL + '/auth/v1/otp', {
       method: 'POST',
       headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: OWNER_EMAIL, create_user: true })
+      body: JSON.stringify({ email: email || OWNER_EMAIL, create_user: false })
     }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
       return true;
@@ -893,14 +895,19 @@
         access_token: d.access_token,
         refresh_token: d.refresh_token,
         expires_at: Date.now() + ((d.expires_in || 3600) * 1000),
-        email: OWNER_EMAIL
+        email: (d.user && d.user.email) || OWNER_EMAIL
       });
+      try { localStorage.setItem('ag-email', session.email); } catch (e) {}
       return session;
     });
   }
 
-  function signInWithPin(pin) {
-    return authToken('password', { email: OWNER_EMAIL, password: pin });
+  function sessionEmail() {
+    return (session && session.email) || OWNER_EMAIL;
+  }
+
+  function signInWithPin(email, pin) {
+    return authToken('password', { email: email, password: pin });
   }
 
   function fetchUser() {
@@ -998,23 +1005,33 @@
     if (location.hash === '#admin') {
       bar.hidden = false;
       bar.innerHTML =
-        '<span class="admin-note">دخول المالك</span>' +
-        '<input class="pin-input pin-input--email" id="admin-email" type="email" value="' + OWNER_EMAIL + '" readonly dir="ltr" aria-label="البريد">' +
+        '<span class="admin-note">دخول المهندسين</span>' +
+        '<input class="pin-input pin-input--email" id="admin-email" type="email" dir="ltr" autocomplete="username" aria-label="البريد">' +
         '<input class="pin-input" id="pin-in" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••" aria-label="الرقم السري">' +
         '<button class="btn" type="button" id="pin-login">دخول</button>' +
         '<button class="btn btn--ghost" type="button" id="pin-forgot">نسيت الرقم؟ ابعتلي رابط</button>' +
         '<p class="admin-msg" id="admin-msg" hidden></p>';
       var m3 = el('admin-msg');
+      var mailIn = el('admin-email');
+      var lastMail = OWNER_EMAIL;
+      try { lastMail = localStorage.getItem('ag-email') || OWNER_EMAIL; } catch (e) {}
+      mailIn.value = lastMail;
       el('pin-login').addEventListener('click', function () {
         var pin = (el('pin-in').value || '').trim();
+        var mail = (mailIn.value || '').trim().toLowerCase();
         m3.hidden = true;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+          m3.hidden = false;
+          m3.textContent = 'اكتب البريد الإلكتروني.';
+          return;
+        }
         if (!pinValid(pin)) {
           m3.hidden = false;
           m3.textContent = 'الرقم لازم يكون 6 أرقام بالظبط.';
           return;
         }
         el('pin-login').disabled = true;
-        signInWithPin(pin).then(function () {
+        signInWithPin(mail, pin).then(function () {
           location.reload();
         }, function (err) {
           el('pin-login').disabled = false;
@@ -1028,7 +1045,7 @@
         var btn = el('pin-forgot');
         btn.disabled = true;
         btn.textContent = 'جارٍ الإرسال…';
-        sendMagicLink().then(function () {
+        sendMagicLink((mailIn.value || '').trim().toLowerCase()).then(function () {
           btn.textContent = 'تم الإرسال، راجع بريدك';
         }, function () {
           btn.disabled = false;
@@ -1168,65 +1185,327 @@
     });
   }
 
-  function loadAdmins() {
-    var list = el('set-admins');
-    if (!list) return;
-    list.innerHTML = '<li>جارٍ التحميل…</li>';
-    validSession().then(function (s) {
-      if (!s) return [];
-      return fetch(SB_URL + '/rest/v1/admins?select=email', { headers: authHeaders() })
-        .then(function (r) { return r.ok ? r.json() : []; });
-    }).then(function (rows) {
-      if (!rows.length) { list.innerHTML = '<li>لا يوجد مشرفون.</li>'; return; }
-      list.innerHTML = rows.map(function (a) {
-        return '<li><span dir="ltr">' + esc(a.email) + '</span>' +
-          '<button class="btn btn--ghost" type="button" data-remove="' + esc(a.email) + '">إزالة</button></li>';
-      }).join('');
-      Array.prototype.forEach.call(list.querySelectorAll('[data-remove]'), function (b) {
-        b.addEventListener('click', function () { removeAdmin(b.getAttribute('data-remove')); });
+  var PEOPLE = [];
+  var MY_ROLE = null;
+
+  function rpc(name, args) {
+    return validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return fetch(SB_URL + '/rest/v1/rpc/' + name, {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(args || {})
       });
-    }, function () {
-      list.innerHTML = '<li>تعذّر تحميل القائمة.</li>';
+    }).then(function (r) {
+      return r.text().then(function (t) {
+        if (!r.ok) {
+          var msg = t;
+          try { msg = (JSON.parse(t) || {}).message || t; } catch (e) {}
+          throw new Error(msg);
+        }
+        return t ? JSON.parse(t) : null;
+      });
     });
   }
 
-  function addAdmin() {
-    var input = el('set-admin-email');
-    var m = el('set-admin-msg');
-    var email = (input.value || '').trim().toLowerCase();
+  function errText(e) {
+    var t = String((e && e.message) || '');
+    if (t.indexOf('not_owner') > -1) return 'ده لصاحب الموقع بس.';
+    if (t.indexOf('exists') > -1) return 'البريد ده متسجل قبل كده.';
+    if (t.indexOf('bad_email') > -1) return 'اكتب بريد صحيح.';
+    if (t.indexOf('bad_pin') > -1) return 'الرقم لازم 6 أرقام.';
+    if (t.indexOf('bad_name') > -1) return 'اكتب الاسم.';
+    if (t.indexOf('owner') > -1) return 'مش ممكن تحظر أو تشيل صاحب الموقع.';
+    if (t.indexOf('SIGNED_OUT') > -1) return 'لازم تدخل الأول.';
+    return 'حصلت مشكلة، جرّب تاني.';
+  }
+
+  function fmtWhen(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '—';
+    var now = new Date();
+    var hm = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    if (d.toDateString() === now.toDateString()) return 'النهاردة ' + hm;
+    return d.getDate() + '/' + (d.getMonth() + 1) + '/' + d.getFullYear();
+  }
+
+  function telHref(p) {
+    var d = String(p || '').replace(/[^0-9+]/g, '');
+    if (d.indexOf('00') === 0) d = '+' + d.slice(2);
+    else if (d.charAt(0) === '0') d = '+20' + d.slice(1);
+    return 'tel:' + d;
+  }
+
+  /* ------------------------------------------------------------- engineers */
+
+  function loadPeople() {
+    var list = el('set-people');
+    if (!list) return;
+    list.innerHTML = '<li>جارٍ التحميل…</li>';
+    rpc('people_list').then(function (rows) {
+      PEOPLE = rows || [];
+      var mine = PEOPLE.filter(function (p) { return p.email === sessionEmail(); })[0];
+      MY_ROLE = mine ? mine.role : null;
+      renderPeople();
+    }, function () {
+      list.innerHTML = '<li>تعذّر تحميل القايمة.</li>';
+    });
+  }
+
+  function renderPeople() {
+    var list = el('set-people');
+    if (!list) return;
+    var box = el('set-people-add');
+    if (box) box.style.display = (MY_ROLE === 'owner') ? '' : 'none';
+    if (!PEOPLE.length) { list.innerHTML = '<li>مفيش حد مسجل.</li>'; return; }
+    list.innerHTML = PEOPLE.map(function (p) {
+      var when = p.last_sign_in_at ? fmtWhen(p.last_sign_in_at) : 'لسه ما دخلش';
+      var tags = (p.role === 'owner' ? '<span class="pill pill--ok">صاحب الموقع</span>' : '') +
+                 (p.blocked ? ' <span class="pill pill--warn">محظور</span>' : '');
+      var acts = '';
+      if (MY_ROLE === 'owner' && p.role !== 'owner') {
+        acts = '<button class="btn btn--ghost" type="button" data-pin="' + esc(p.email) + '">تغيير الرقم</button>' +
+               '<button class="btn btn--ghost" type="button" data-block="' + esc(p.email) + '" data-on="' + (p.blocked ? '0' : '1') + '">' + (p.blocked ? 'إلغاء الحظر' : 'حظر') + '</button>' +
+               '<button class="btn btn--ghost" type="button" data-del="' + esc(p.email) + '">إزالة</button>';
+      }
+      return '<li class="person" data-mail="' + esc(p.email) + '">' +
+        '<div class="person-id"><span class="person-name">' + esc(p.name) + ' ' + tags + '</span>' +
+        '<span class="person-mail" dir="ltr">' + esc(p.email) + '</span>' +
+        '<span class="person-when">آخر دخول: ' + esc(when) + '</span></div>' +
+        '<div class="person-acts">' + acts + '</div></li>';
+    }).join('');
+    Array.prototype.forEach.call(list.querySelectorAll('[data-pin]'), function (b) {
+      b.addEventListener('click', function () { askNewPin(b.getAttribute('data-pin'), b.closest('li')); });
+    });
+    Array.prototype.forEach.call(list.querySelectorAll('[data-block]'), function (b) {
+      b.addEventListener('click', function () {
+        var m = el('set-people-msg');
+        m.hidden = false;
+        m.textContent = 'جارٍ الحفظ…';
+        rpc('people_block', { p_email: b.getAttribute('data-block'), p_block: b.getAttribute('data-on') === '1' })
+          .then(function () { m.textContent = 'تم.'; loadPeople(); }, function (e) { m.textContent = errText(e); });
+      });
+    });
+    Array.prototype.forEach.call(list.querySelectorAll('[data-del]'), function (b) {
+      b.addEventListener('click', function () {
+        var m = el('set-people-msg');
+        m.hidden = false;
+        m.textContent = 'جارٍ الإزالة…';
+        rpc('people_remove', { p_email: b.getAttribute('data-del') })
+          .then(function () { m.textContent = 'تمت الإزالة.'; loadPeople(); }, function (e) { m.textContent = errText(e); });
+      });
+    });
+  }
+
+  function askNewPin(email, li) {
+    li.querySelector('.person-acts').innerHTML =
+      '<input class="pin-input" id="pr-pin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••" aria-label="الرقم الجديد">' +
+      '<button class="btn" type="button" id="pr-save">حفظ</button>' +
+      '<button class="btn btn--ghost" type="button" id="pr-cancel">إلغاء</button>';
+    el('pr-cancel').addEventListener('click', renderPeople);
+    el('pr-save').addEventListener('click', function () {
+      var pin = (el('pr-pin').value || '').trim();
+      var m = el('set-people-msg');
+      m.hidden = false;
+      if (!/^[0-9]{6}$/.test(pin)) { m.textContent = 'الرقم لازم 6 أرقام.'; return; }
+      rpc('people_set_pin', { p_email: email, p_pin: pin }).then(function () {
+        m.innerHTML = 'تم تغيير الرقم. الرقم الجديد: <b dir="ltr">' + esc(pin) + '</b> — قوله له.';
+        loadPeople();
+      }, function (e) { m.textContent = errText(e); });
+    });
+  }
+
+  function addPerson() {
+    var name = (el('set-person-name').value || '').trim();
+    var email = (el('set-person-email').value || '').trim().toLowerCase();
+    var pin = (el('set-person-pin').value || '').trim();
+    var m = el('set-people-msg');
     m.hidden = false;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { m.textContent = 'اكتب بريداً صحيحاً.'; return; }
-    el('set-admin-add').disabled = true;
-    fetch(SB_URL + '/rest/v1/admins', {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
-      body: JSON.stringify([{ email: email }])
+    if (name.length < 2) { m.textContent = 'اكتب اسم المهندس.'; return; }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { m.textContent = 'اكتب بريد صحيح.'; return; }
+    if (!/^[0-9]{6}$/.test(pin)) { m.textContent = 'الرقم السري لازم 6 أرقام.'; return; }
+    var btn = el('set-person-add');
+    btn.disabled = true;
+    m.textContent = 'جارٍ الإضافة…';
+    rpc('people_add', { p_name: name, p_email: email, p_pin: pin }).then(function () {
+      btn.disabled = false;
+      el('set-person-name').value = '';
+      el('set-person-email').value = '';
+      el('set-person-pin').value = '';
+      m.innerHTML = 'تمت الإضافة. الرقم المؤقت بتاعه: <b dir="ltr">' + esc(pin) + '</b><br>' +
+        '<span class="set-hint">الإيميل مابعتش من الموقع. قوله الرقم بنفسك.</span>';
+      loadPeople();
+    }, function (e) {
+      btn.disabled = false;
+      m.textContent = errText(e);
+    });
+  }
+
+  /* -------------------------------------------------------------- contacts */
+
+  function loadContactRows() {
+    var list = el('set-contacts');
+    if (!list) return;
+    list.innerHTML = '<li>جارٍ التحميل…</li>';
+    fetch(SB_URL + '/rest/v1/contacts?select=id,name,phone,is_emergency&order=is_emergency.desc,name.asc', {
+      cache: 'no-store', headers: authHeaders()
+    }).then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (rows) { renderContactRows(rows || []); })
+      .catch(function () { list.innerHTML = '<li>تعذّر تحميل الأرقام.</li>'; });
+  }
+
+  function renderContactRows(rows) {
+    var list = el('set-contacts');
+    if (!list) return;
+    if (!rows.length) { list.innerHTML = '<li class="contacts-empty">مفيش أرقام لسه.</li>'; return; }
+    list.innerHTML = rows.map(function (c) {
+      return '<li class="person" data-cid="' + esc(c.id) + '">' +
+        '<div class="person-id"><span class="person-name">' + esc(c.name) +
+          (c.is_emergency ? ' <span class="pill pill--warn">طوارئ</span>' : '') + '</span>' +
+        '<span class="person-mail" dir="ltr">' + esc(c.phone) + '</span></div>' +
+        '<div class="person-acts">' +
+          '<button class="btn btn--ghost" type="button" data-emg="' + esc(c.id) + '" data-on="' + (c.is_emergency ? '0' : '1') + '">' +
+            (c.is_emergency ? 'شيل علامة الطوارئ' : 'خليه طوارئ') + '</button>' +
+          '<button class="btn btn--ghost" type="button" data-cedit="' + esc(c.id) + '">تعديل</button>' +
+          '<button class="btn btn--ghost" type="button" data-cdel="' + esc(c.id) + '">إزالة</button>' +
+        '</div></li>';
+    }).join('');
+    Array.prototype.forEach.call(list.querySelectorAll('[data-emg]'), function (b) {
+      b.addEventListener('click', function () {
+        setEmergency(b.getAttribute('data-emg'), b.getAttribute('data-on') === '1');
+      });
+    });
+    Array.prototype.forEach.call(list.querySelectorAll('[data-cedit]'), function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-cedit');
+        var c = rows.filter(function (x) { return x.id === id; })[0];
+        var li = b.closest('li');
+        li.innerHTML = '<div class="person-id">' +
+          '<input class="pin-input pin-input--email" id="ced-name" type="text" value="' + esc(c.name) + '" aria-label="الاسم">' +
+          '<input class="pin-input pin-input--email" id="ced-phone" type="tel" dir="ltr" value="' + esc(c.phone) + '" aria-label="الرقم"></div>' +
+          '<div class="person-acts"><button class="btn" type="button" id="ced-save">حفظ</button>' +
+          '<button class="btn btn--ghost" type="button" id="ced-cancel">إلغاء</button></div>';
+        el('ced-cancel').addEventListener('click', loadContactRows);
+        el('ced-save').addEventListener('click', function () { saveContactEdit(id); });
+      });
+    });
+    Array.prototype.forEach.call(list.querySelectorAll('[data-cdel]'), function (b) {
+      b.addEventListener('click', function () {
+        var m = el('set-contacts-msg');
+        m.hidden = false;
+        m.textContent = 'جارٍ الإزالة…';
+        fetch(SB_URL + '/rest/v1/contacts?id=eq.' + encodeURIComponent(b.getAttribute('data-cdel')), {
+          method: 'DELETE', headers: authHeaders()
+        }).then(function (r) {
+          m.textContent = r.ok ? 'تمت الإزالة.' : 'تعذّرت الإزالة.';
+          loadContactRows(); loadPublicContacts();
+        }, function () { m.textContent = 'تعذّرت الإزالة.'; });
+      });
+    });
+  }
+
+  function saveContactEdit(id) {
+    var name = (el('ced-name').value || '').trim();
+    var phone = (el('ced-phone').value || '').trim();
+    var m = el('set-contacts-msg');
+    m.hidden = false;
+    if (name.length < 2) { m.textContent = 'اكتب الاسم.'; return; }
+    if (phone.replace(/[^0-9]/g, '').length < 7) { m.textContent = 'اكتب رقم صحيح.'; return; }
+    fetch(SB_URL + '/rest/v1/contacts?id=eq.' + encodeURIComponent(id), {
+      method: 'PATCH',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ name: name, phone: phone })
     }).then(function (r) {
-      el('set-admin-add').disabled = false;
+      m.textContent = r.ok ? 'تم الحفظ.' : 'تعذّر الحفظ.';
+      loadContactRows(); loadPublicContacts();
+    }, function () { m.textContent = 'تعذّر الحفظ.'; });
+  }
+
+  function setEmergency(id, on) {
+    var m = el('set-contacts-msg');
+    m.hidden = false;
+    m.textContent = 'جارٍ الحفظ…';
+    var clear = on
+      ? fetch(SB_URL + '/rest/v1/contacts?is_emergency=eq.true', {
+          method: 'PATCH',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ is_emergency: false })
+        })
+      : Promise.resolve();
+    clear.then(function () {
+      return fetch(SB_URL + '/rest/v1/contacts?id=eq.' + encodeURIComponent(id), {
+        method: 'PATCH',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ is_emergency: on })
+      });
+    }).then(function (r) {
+      m.textContent = r.ok ? 'تم.' : 'تعذّر الحفظ.';
+      loadContactRows(); loadPublicContacts();
+    }, function () { m.textContent = 'تعذّر الحفظ.'; });
+  }
+
+  function addContact() {
+    var name = (el('set-contact-name').value || '').trim();
+    var phone = (el('set-contact-phone').value || '').trim();
+    var emg = !!(el('set-contact-emg') && el('set-contact-emg').checked);
+    var m = el('set-contacts-msg');
+    m.hidden = false;
+    if (name.length < 2) { m.textContent = 'اكتب الاسم.'; return; }
+    if (phone.replace(/[^0-9]/g, '').length < 7) { m.textContent = 'اكتب رقم صحيح.'; return; }
+    var btn = el('set-contact-add');
+    btn.disabled = true;
+    m.textContent = 'جارٍ الإضافة…';
+    var clear = emg
+      ? fetch(SB_URL + '/rest/v1/contacts?is_emergency=eq.true', {
+          method: 'PATCH',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ is_emergency: false })
+        })
+      : Promise.resolve();
+    clear.then(function () {
+      return fetch(SB_URL + '/rest/v1/contacts', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify([{ name: name, phone: phone, is_emergency: emg }])
+      });
+    }).then(function (r) {
+      btn.disabled = false;
       if (!r.ok) throw new Error('ADD');
       m.textContent = 'تمت الإضافة.';
-      input.value = '';
-      loadAdmins();
+      el('set-contact-name').value = '';
+      el('set-contact-phone').value = '';
+      if (el('set-contact-emg')) el('set-contact-emg').checked = false;
+      loadContactRows(); loadPublicContacts();
     }, function () {
-      el('set-admin-add').disabled = false;
+      btn.disabled = false;
       m.textContent = 'تعذّرت الإضافة. جرّب تاني.';
     });
   }
 
-  function removeAdmin(email) {
-    var m = el('set-admin-msg');
-    var items = el('set-admins').querySelectorAll('li');
-    m.hidden = false;
-    if (items.length <= 1) { m.textContent = 'لازم يفضل مشرف واحد على الأقل.'; return; }
-    fetch(SB_URL + '/rest/v1/admins?email=eq.' + encodeURIComponent(email), {
-      method: 'DELETE', headers: authHeaders()
-    }).then(function (r) {
-      if (!r.ok) throw new Error('DEL');
-      m.textContent = 'تمت الإزالة.';
-      loadAdmins();
-    }, function () {
-      m.textContent = 'تعذّرت الإزالة. جرّب تاني.';
-    });
+  function loadPublicContacts() {
+    var list = el('contacts-list');
+    if (!list) return;
+    fetch(SB_URL + '/rest/v1/contacts?select=name,phone,is_emergency&order=is_emergency.desc,name.asc', {
+      cache: 'no-store', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
+    }).then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (rows) { renderPublicContacts(rows || []); })
+      .catch(function () { renderPublicContacts([]); });
+  }
+
+  function renderPublicContacts(rows) {
+    var list = el('contacts-list');
+    if (!list) return;
+    if (!rows.length) {
+      list.innerHTML = '<li class="contacts-empty">لسه مفيش أرقام متسجلة. الأرقام هتظهر هنا أول ما تتضاف.</li>';
+      return;
+    }
+    list.innerHTML = rows.map(function (c) {
+      return '<li class="contact' + (c.is_emergency ? ' contact--emergency' : '') + '">' +
+        '<span class="contact-name">' + esc(c.name) +
+          (c.is_emergency ? ' <span class="contact-badge">طوارئ</span>' : '') + '</span>' +
+        '<a class="contact-phone" dir="ltr" href="' + esc(telHref(c.phone)) + '">' + esc(c.phone) + '</a>' +
+        '</li>';
+    }).join('');
   }
 
   var settingsEl = null;
@@ -1252,11 +1531,26 @@
           '<p class="admin-msg" id="set-theme-msg" hidden></p>' +
         '</div>' +
         '<div class="set-block">' +
-          '<h3 class="set-head">المشرفون</h3>' +
-          '<ul class="admin-list" id="set-admins"></ul>' +
-          '<div class="admin-add"><input id="set-admin-email" type="email" dir="ltr" placeholder="name@example.com">' +
-          '<button class="btn" type="button" id="set-admin-add">إضافة</button></div>' +
-          '<p class="admin-msg" id="set-admin-msg" hidden></p>' +
+          '<h3 class="set-head">المهندسين</h3>' +
+          '<ul class="admin-list" id="set-people"></ul>' +
+          '<div class="admin-add admin-add--stack" id="set-people-add">' +
+            '<input id="set-person-name" type="text" placeholder="اسم المهندس">' +
+            '<input id="set-person-email" type="email" dir="ltr" placeholder="name@example.com">' +
+            '<input id="set-person-pin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="رقم سري مؤقت (6 أرقام)">' +
+            '<button class="btn" type="button" id="set-person-add">إضافة مهندس</button>' +
+          '</div>' +
+          '<p class="admin-msg" id="set-people-msg" hidden></p>' +
+        '</div>' +
+        '<div class="set-block">' +
+          '<h3 class="set-head">أرقام للاستفسارات والطوارئ</h3>' +
+          '<ul class="admin-list" id="set-contacts"></ul>' +
+          '<div class="admin-add admin-add--stack">' +
+            '<input id="set-contact-name" type="text" placeholder="الاسم">' +
+            '<input id="set-contact-phone" type="tel" dir="ltr" inputmode="tel" placeholder="01xxxxxxxxx">' +
+            '<label class="chk"><input id="set-contact-emg" type="checkbox"><span>خليه رقم الطوارئ</span></label>' +
+            '<button class="btn" type="button" id="set-contact-add">إضافة رقم</button>' +
+          '</div>' +
+          '<p class="admin-msg" id="set-contacts-msg" hidden></p>' +
         '</div>' +
         '<div class="set-block">' +
           '<h3 class="set-head">تغيير الرقم السري</h3>' +
@@ -1273,7 +1567,8 @@
     settingsEl.addEventListener('click', function (e) { if (e.target === settingsEl) settingsEl.hidden = true; });
     el('set-save').addEventListener('click', changePin);
     el('set-upload').addEventListener('click', uploadCover);
-    el('set-admin-add').addEventListener('click', addAdmin);
+    el('set-person-add').addEventListener('click', addPerson);
+    el('set-contact-add').addEventListener('click', addContact);
     el('set-theme').addEventListener('click', toggleTheme);
     return settingsEl;
   }
@@ -1286,11 +1581,13 @@
     var m = el('set-msg');
     m.hidden = true;
     el('set-img-msg').hidden = true;
-    el('set-admin-msg').hidden = true;
+    el('set-people-msg').hidden = true;
+    el('set-contacts-msg').hidden = true;
     el('set-theme-msg').hidden = true;
     updateThemeButton();
     settingsEl.hidden = false;
-    loadAdmins();
+    loadPeople();
+    loadContactRows();
     el('set-cur').focus();
   }
 
@@ -1309,7 +1606,7 @@
 
     btn.disabled = true;
     m.textContent = 'جارٍ الحفظ…';
-    authToken('password', { email: OWNER_EMAIL, password: cur }).then(function () {
+    authToken('password', { email: sessionEmail(), password: cur }).then(function () {
       return setPin(nw);
     }).then(function () {
       btn.disabled = false;
@@ -1443,14 +1740,21 @@
 
   adoptAuthHash();
   readSession();
+  loadPublicContacts();
   validSession().then(function () {
     publicTheme();
     if (!isEditor()) { hasPin = null; renderAdminBar(); publicCover().then(applyCover); return load(); }
     publicCover().then(applyCover);
     return fetchUser().then(function (u) {
       hasPin = !!(u && u.user_metadata && u.user_metadata.has_pin);
-      renderAdminBar();
-      load();
+      return rpc('my_status').then(function (blocked) {
+        if (blocked) { storeSession(null); location.reload(); throw new Error('BLOCKED'); }
+        renderAdminBar();
+        load();
+      }, function () {
+        renderAdminBar();
+        load();
+      });
     }, function () {
       hasPin = true;
       renderAdminBar();
