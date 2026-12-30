@@ -827,3 +827,25 @@ tbody tr[hidden] { display: none; }
 
 .veil-actions { grid-column: 1 / -1; display: flex; gap: 10px; margin-top: 4px; }
 .veil-msg { grid-column: 1 / -1; margin: 0; font-size: 12px; color: #a3372a; }
+
+.pin-input {
+  width: 112px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  letter-spacing: .35em;
+  text-align: center;
+}
+.pin-input--email {
+  width: 210px;
+  letter-spacing: 0;
+  text-align: start;
+  font-size: 12px;
+  color: var(--muted);
+  background: #faf8f3;
+}
+.admin-msg { margin: 0; font-size: 12px; color: #a3372a; }
