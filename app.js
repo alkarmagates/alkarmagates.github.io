@@ -887,7 +887,11 @@
       body: JSON.stringify(body)
     }).then(function (r) {
       if (r.status === 429) throw new Error('THROTTLED');
-      if (r.status === 400 || r.status === 401) throw new Error('WRONG_PIN');
+      if (r.status === 400 || r.status === 401) {
+        return r.text().then(function (t) {
+          throw new Error(t.indexOf('user_banned') > -1 ? 'BANNED' : 'WRONG_PIN');
+        });
+      }
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     }).then(function (d) {
@@ -1036,9 +1040,12 @@
         }, function (err) {
           el('pin-login').disabled = false;
           m3.hidden = false;
-          m3.textContent = String(err.message) === 'THROTTLED'
+          var why = String(err.message);
+          m3.textContent = why === 'THROTTLED'
             ? 'محاولات كتير في وقت قصير. استنى شوية وجرّب تاني.'
-            : 'الرقم غير صحيح. جرّب تاني.';
+            : (why === 'BANNED'
+              ? 'الحساب ده موقوف. كلم صاحب الموقع.'
+              : 'البريد أو الرقم مش صح. جرّب تاني.');
         });
       });
       el('pin-forgot').addEventListener('click', function () {
