@@ -849,3 +849,6 @@ tbody tr[hidden] { display: none; }
   background: #faf8f3;
 }
 .admin-msg { margin: 0; font-size: 12px; color: #a3372a; }
+
+.set-block { grid-column: 1 / -1; display: grid; gap: 10px; margin-bottom: 4px; }
+.set-head { margin: 0; font-size: 13px; color: var(--ink); }

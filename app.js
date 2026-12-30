@@ -985,40 +985,13 @@
       }
       bar.innerHTML =
         '<span class="admin-note">أنت في وضع التعديل: اضغط القلم بجانب أي فيلا لتعديل بياناتها</span>' +
-        '<button class="btn btn--ghost" type="button" id="pin-change">تغيير الرقم السري</button>' +
+        '<button class="btn btn--ghost" type="button" id="open-settings">الإعدادات</button>' +
         '<button class="btn btn--ghost admin-out" type="button" id="admin-out">إنهاء التعديل</button>';
       el('admin-out').addEventListener('click', function () {
         storeSession(null);
         location.reload();
       });
-      el('pin-change').addEventListener('click', function () {
-        bar.innerHTML =
-          '<span class="admin-note">اكتب رقماً سرياً جديداً من 6 أرقام</span>' +
-          '<input class="pin-input" id="pin-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••" aria-label="الرقم السري الجديد">' +
-          '<button class="btn" type="button" id="pin-save">حفظ</button>' +
-          '<button class="btn btn--ghost" type="button" id="pin-cancel">إلغاء</button>' +
-          '<p class="admin-msg" id="admin-msg" hidden></p>';
-        var m2 = el('admin-msg');
-        el('pin-cancel').addEventListener('click', renderAdminBar);
-        el('pin-save').addEventListener('click', function () {
-          var pin = (el('pin-new').value || '').trim();
-          m2.hidden = true;
-          if (!pinValid(pin)) {
-            m2.hidden = false;
-            m2.textContent = 'الرقم لازم يكون 6 أرقام بالظبط.';
-            return;
-          }
-          el('pin-save').disabled = true;
-          setPin(pin).then(function () {
-            hasPin = true;
-            renderAdminBar();
-          }, function () {
-            el('pin-save').disabled = false;
-            m2.hidden = false;
-            m2.textContent = 'تعذّر الحفظ، جرّب رقماً آخر.';
-          });
-        });
-      });
+      el('open-settings').addEventListener('click', openSettings);
       return;
     }
 
@@ -1059,13 +1032,83 @@
           btn.textContent = 'تم الإرسال، راجع بريدك';
         }, function () {
           btn.disabled = false;
-          btn.textContent = 'تعذّر الإرسال، حاول تاني';
+          btn.textContent = 'الإرسال مش متاح دلوقتي، جرّب بعد شوية';
         });
       });
       return;
     }
 
     bar.hidden = true;
+  }
+
+  var settingsEl = null;
+
+  function buildSettings() {
+    if (settingsEl) return settingsEl;
+    settingsEl = document.createElement('div');
+    settingsEl.className = 'veil';
+    settingsEl.hidden = true;
+    settingsEl.innerHTML =
+      '<div class="veil-card" role="dialog" aria-modal="true" aria-labelledby="set-title">' +
+        '<h2 id="set-title" class="veil-title">الإعدادات</h2>' +
+        '<div class="set-block">' +
+          '<h3 class="set-head">تغيير الرقم السري</h3>' +
+          '<label class="fld"><span>الرقم الحالي</span><input id="set-cur" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••"></label>' +
+          '<label class="fld"><span>الرقم الجديد</span><input id="set-new" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••"></label>' +
+          '<label class="fld"><span>تأكيد الرقم الجديد</span><input id="set-new2" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••"></label>' +
+          '<button class="btn" type="button" id="set-save">حفظ الرقم الجديد</button>' +
+          '<p class="admin-msg" id="set-msg" hidden></p>' +
+        '</div>' +
+        '<div class="veil-actions"><button class="btn btn--ghost" type="button" id="set-close">إغلاق</button></div>' +
+      '</div>';
+    document.body.appendChild(settingsEl);
+    el('set-close').addEventListener('click', function () { settingsEl.hidden = true; });
+    settingsEl.addEventListener('click', function (e) { if (e.target === settingsEl) settingsEl.hidden = true; });
+    el('set-save').addEventListener('click', changePin);
+    return settingsEl;
+  }
+
+  function openSettings() {
+    buildSettings();
+    el('set-cur').value = '';
+    el('set-new').value = '';
+    el('set-new2').value = '';
+    var m = el('set-msg');
+    m.hidden = true;
+    settingsEl.hidden = false;
+    el('set-cur').focus();
+  }
+
+  function changePin() {
+    var cur = (el('set-cur').value || '').trim();
+    var nw = (el('set-new').value || '').trim();
+    var nw2 = (el('set-new2').value || '').trim();
+    var m = el('set-msg');
+    var btn = el('set-save');
+    m.hidden = false;
+
+    if (!pinValid(cur)) { m.textContent = 'الرقم الحالي لازم يكون 6 أرقام.'; return; }
+    if (!pinValid(nw)) { m.textContent = 'الرقم الجديد لازم يكون 6 أرقام بالظبط.'; return; }
+    if (nw !== nw2) { m.textContent = 'الرقم الجديد والتأكيد مش زي بعض.'; return; }
+    if (nw === cur) { m.textContent = 'اختار رقماً جديداً مختلف عن الحالي.'; return; }
+
+    btn.disabled = true;
+    m.textContent = 'جارٍ الحفظ…';
+    authToken('password', { email: OWNER_EMAIL, password: cur }).then(function () {
+      return setPin(nw);
+    }).then(function () {
+      btn.disabled = false;
+      m.textContent = 'تم تغيير الرقم السري.';
+      el('set-cur').value = '';
+      el('set-new').value = '';
+      el('set-new2').value = '';
+    }, function (err) {
+      btn.disabled = false;
+      var why = String(err.message || '');
+      if (why === 'THROTTLED') m.textContent = 'محاولات كتير في وقت قصير. استنى شوية وجرّب تاني.';
+      else if (why === 'WRONG_PIN') m.textContent = 'الرقم الحالي غير صحيح.';
+      else m.textContent = 'تعذّر التغيير. جرّب تاني.';
+    });
   }
 
   function buildVeil() {
