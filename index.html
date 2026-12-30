@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Alkarma Gates — متابعة الفلل</title>
+<meta name="description" content="لوحة متابعة فلل Alkarma Gates: حالة التسليم والتشطيبات والتصاريح والسكن لكل فيلا، مقروءة مباشرة من جدول البيانات.">
+<meta name="theme-color" content="#0a1018">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Alkarma Gates — متابعة الفلل">
+<meta property="og:description" content="حالة التسليم والتشطيبات والتصاريح والسكن لكل فيلا في Alkarma Gates.">
+<meta property="og:locale" content="ar_EG">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">تخطَّ إلى المحتوى</a>
+
+<header class="site-head">
+  <div class="utility">
+    <div class="wrap utility-inner">
+      <span class="updated" id="updated">جارٍ تحميل البيانات…</span>
+      <button class="btn-refresh" id="refresh" type="button">
+        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20.5 12a8.5 8.5 0 1 1-2.5-6"/><path d="M20.5 4v5h-5"/>
+        </svg>
+        <span>تحديث</span>
+      </button>
+    </div>
+  </div>
+  <div class="wrap brand-wrap">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 25V15a9 9 0 0 1 18 0v10"/>
+          <path d="M13 25v-9.5a3 3 0 0 1 6 0V25"/>
+          <path d="M4.5 25h23"/>
+        </svg>
+      </span>
+      <h1 class="brand-name">Alkarma Gates</h1>
+      <p class="brand-sub">لوحة متابعة الفلل</p>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <div class="wrap">
+    <section class="stats" id="stats" aria-label="ملخص الفلل" hidden></section>
+  </div>
+
+  <div class="controls" id="controls">
+    <div class="wrap controls-inner">
+      <div class="search">
+        <svg class="search-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/>
+        </svg>
+        <input id="q" type="search" inputmode="search" autocomplete="off" autocapitalize="off" spellcheck="false"
+               placeholder="ابحث برقم الفيلا…" aria-label="بحث برقم الفيلا">
+      </div>
+      <div class="chips" role="group" aria-label="تصفية الفلل">
+        <button class="chip" type="button" data-filter="all" aria-pressed="true">الكل</button>
+        <button class="chip" type="button" data-filter="undelivered" aria-pressed="false">مش متسلمة</button>
+        <button class="chip" type="button" data-filter="violation" aria-pressed="false">مخالفة</button>
+        <button class="chip" type="button" data-filter="expired" aria-pressed="false">تشطيب منتهي</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <p class="result-line" id="result" aria-live="polite"></p>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <div id="bands" class="bands"></div>
+
+    <footer class="site-foot">
+      <p>الصفحة للعرض فقط. البيانات تُقرأ من جدول Google Sheets في كل مرة تُحمَّل فيها الصفحة، وأي تعديل يتم من الجدول نفسه.</p>
+      <p class="foot-meta">Alkarma Gates · <span id="foot-year">2026</span></p>
+    </footer>
+  </div>
+</main>
+
+<noscript>
+  <div class="wrap"><div class="note note--error"><h2>الصفحة تحتاج JavaScript</h2><p>فعّل JavaScript في المتصفح لعرض بيانات الفلل.</p></div></div>
+</noscript>
+
+<script src="app.js" defer></script>
+</body>
+</html>
