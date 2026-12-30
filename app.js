@@ -878,6 +878,65 @@
 
   /* --------------------------------------------------------- editor chrome */
 
+  function authToken(grant, body) {
+    return fetch(SB_URL + '/auth/v1/token?grant_type=' + grant, {
+      method: 'POST',
+      headers: { apikey: SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      if (r.status === 429) throw new Error('THROTTLED');
+      if (r.status === 400 || r.status === 401) throw new Error('WRONG_PIN');
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (d) {
+      storeSession({
+        access_token: d.access_token,
+        refresh_token: d.refresh_token,
+        expires_at: Date.now() + ((d.expires_in || 3600) * 1000),
+        email: OWNER_EMAIL
+      });
+      return session;
+    });
+  }
+
+  function signInWithPin(pin) {
+    return authToken('password', { email: OWNER_EMAIL, password: pin });
+  }
+
+  function fetchUser() {
+    return validSession().then(function (s) {
+      if (!s) return null;
+      return fetch(SB_URL + '/auth/v1/user', {
+        headers: { apikey: SB_KEY, Authorization: 'Bearer ' + s.access_token }
+      }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+    });
+  }
+
+  function setPin(pin) {
+    return validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return fetch(SB_URL + '/auth/v1/user', {
+        method: 'PUT',
+        headers: {
+          apikey: SB_KEY,
+          Authorization: 'Bearer ' + s.access_token,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ password: pin, data: { has_pin: true } })
+      });
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error('PIN_REJECTED'); });
+      return true;
+    });
+  }
+
+  function pinValid(pin) {
+    return /^[0-9]{6}$/.test(pin);
+  }
+
   function adminBar() {
     var bar = el('admin-bar');
     if (bar) return bar;
@@ -889,35 +948,123 @@
     return bar;
   }
 
+  var hasPin = null;
+
   function renderAdminBar() {
     var bar = adminBar();
+
     if (isEditor()) {
       bar.hidden = false;
-      bar.innerHTML = '<span class="admin-note">أنت في وضع التعديل: اضغط القلم بجانب أي فيلا لتعديل بياناتها</span>' +
+      if (hasPin === false) {
+        bar.innerHTML =
+          '<span class="admin-note">اختر رقماً سرياً من 6 أرقام، هتستخدمه للدخول بعد كده</span>' +
+          '<input class="pin-input" id="pin-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••" aria-label="الرقم السري">' +
+          '<button class="btn" type="button" id="pin-save">حفظ الرقم</button>' +
+          '<p class="admin-msg" id="admin-msg" hidden></p>';
+        var msg = el('admin-msg');
+        var input = el('pin-new');
+        el('pin-save').addEventListener('click', function () {
+          var pin = (input.value || '').trim();
+          msg.hidden = true;
+          if (!pinValid(pin)) {
+            msg.hidden = false;
+            msg.textContent = 'الرقم لازم يكون 6 أرقام بالظبط.';
+            return;
+          }
+          el('pin-save').disabled = true;
+          setPin(pin).then(function () {
+            hasPin = true;
+            renderAdminBar();
+          }, function () {
+            el('pin-save').disabled = false;
+            msg.hidden = false;
+            msg.textContent = 'تعذّر حفظ الرقم، جرّب رقماً آخر.';
+          });
+        });
+        return;
+      }
+      bar.innerHTML =
+        '<span class="admin-note">أنت في وضع التعديل: اضغط القلم بجانب أي فيلا لتعديل بياناتها</span>' +
+        '<button class="btn btn--ghost" type="button" id="pin-change">تغيير الرقم السري</button>' +
         '<button class="btn btn--ghost admin-out" type="button" id="admin-out">إنهاء التعديل</button>';
       el('admin-out').addEventListener('click', function () {
         storeSession(null);
         location.reload();
       });
-      return;
-    }
-    if (location.hash === '#admin') {
-      bar.hidden = false;
-      bar.innerHTML = '<span class="admin-note">للدخول أرسل رابطاً إلى بريد المالك</span>' +
-        '<button class="btn admin-in" type="button" id="admin-in">إرسال رابط الدخول</button>';
-      el('admin-in').addEventListener('click', function () {
-        var btn = el('admin-in');
-        btn.disabled = true;
-        btn.textContent = 'جارٍ الإرسال…';
-        sendMagicLink().then(function () {
-          btn.textContent = 'تم الإرسال، راجع بريدك';
-        }, function (err) {
-          btn.disabled = false;
-          btn.textContent = 'تعذّر الإرسال، حاول مرة أخرى';
+      el('pin-change').addEventListener('click', function () {
+        bar.innerHTML =
+          '<span class="admin-note">اكتب رقماً سرياً جديداً من 6 أرقام</span>' +
+          '<input class="pin-input" id="pin-new" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••" aria-label="الرقم السري الجديد">' +
+          '<button class="btn" type="button" id="pin-save">حفظ</button>' +
+          '<button class="btn btn--ghost" type="button" id="pin-cancel">إلغاء</button>' +
+          '<p class="admin-msg" id="admin-msg" hidden></p>';
+        var m2 = el('admin-msg');
+        el('pin-cancel').addEventListener('click', renderAdminBar);
+        el('pin-save').addEventListener('click', function () {
+          var pin = (el('pin-new').value || '').trim();
+          m2.hidden = true;
+          if (!pinValid(pin)) {
+            m2.hidden = false;
+            m2.textContent = 'الرقم لازم يكون 6 أرقام بالظبط.';
+            return;
+          }
+          el('pin-save').disabled = true;
+          setPin(pin).then(function () {
+            hasPin = true;
+            renderAdminBar();
+          }, function () {
+            el('pin-save').disabled = false;
+            m2.hidden = false;
+            m2.textContent = 'تعذّر الحفظ، جرّب رقماً آخر.';
+          });
         });
       });
       return;
     }
+
+    if (location.hash === '#admin') {
+      bar.hidden = false;
+      bar.innerHTML =
+        '<span class="admin-note">دخول المالك</span>' +
+        '<input class="pin-input pin-input--email" id="admin-email" type="email" value="' + OWNER_EMAIL + '" readonly dir="ltr" aria-label="البريد">' +
+        '<input class="pin-input" id="pin-in" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••" aria-label="الرقم السري">' +
+        '<button class="btn" type="button" id="pin-login">دخول</button>' +
+        '<button class="btn btn--ghost" type="button" id="pin-forgot">نسيت الرقم؟ ابعتلي رابط</button>' +
+        '<p class="admin-msg" id="admin-msg" hidden></p>';
+      var m3 = el('admin-msg');
+      el('pin-login').addEventListener('click', function () {
+        var pin = (el('pin-in').value || '').trim();
+        m3.hidden = true;
+        if (!pinValid(pin)) {
+          m3.hidden = false;
+          m3.textContent = 'الرقم لازم يكون 6 أرقام بالظبط.';
+          return;
+        }
+        el('pin-login').disabled = true;
+        signInWithPin(pin).then(function () {
+          location.reload();
+        }, function (err) {
+          el('pin-login').disabled = false;
+          m3.hidden = false;
+          m3.textContent = String(err.message) === 'THROTTLED'
+            ? 'محاولات كتير في وقت قصير. استنى شوية وجرّب تاني.'
+            : 'الرقم غير صحيح. جرّب تاني.';
+        });
+      });
+      el('pin-forgot').addEventListener('click', function () {
+        var btn = el('pin-forgot');
+        btn.disabled = true;
+        btn.textContent = 'جارٍ الإرسال…';
+        sendMagicLink().then(function () {
+          btn.textContent = 'تم الإرسال، راجع بريدك';
+        }, function () {
+          btn.disabled = false;
+          btn.textContent = 'تعذّر الإرسال، حاول تاني';
+        });
+      });
+      return;
+    }
+
     bar.hidden = true;
   }
 
@@ -1039,7 +1186,15 @@
   adoptAuthHash();
   readSession();
   validSession().then(function () {
-    renderAdminBar();
-    load();
+    if (!isEditor()) { hasPin = null; renderAdminBar(); return load(); }
+    return fetchUser().then(function (u) {
+      hasPin = !!(u && u.user_metadata && u.user_metadata.has_pin);
+      renderAdminBar();
+      load();
+    }, function () {
+      hasPin = true;
+      renderAdminBar();
+      load();
+    });
   });
 })();
