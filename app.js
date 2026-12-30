@@ -870,6 +870,9 @@
     }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) { throw new Error(t); });
       return r.json();
+    }).then(function (rows) {
+      if (!Array.isArray(rows) || !rows.length) throw new Error('NOT_SAVED');
+      return rows;
     });
   }
 
@@ -890,8 +893,8 @@
     var bar = adminBar();
     if (isEditor()) {
       bar.hidden = false;
-      bar.innerHTML = '<span class="admin-note">وضع التعديل مُفعَّل</span>' +
-        '<button class="btn btn--ghost admin-out" type="button" id="admin-out">خروج</button>';
+      bar.innerHTML = '<span class="admin-note">أنت في وضع التعديل: اضغط القلم بجانب أي فيلا لتعديل بياناتها</span>' +
+        '<button class="btn btn--ghost admin-out" type="button" id="admin-out">إنهاء التعديل</button>';
       el('admin-out').addEventListener('click', function () {
         storeSession(null);
         location.reload();
@@ -1014,7 +1017,10 @@
     }, function (err) {
       saveBtn.disabled = false;
       msg.hidden = false;
-      msg.textContent = 'تعذّر الحفظ. ' + (String(err.message || '').indexOf('SIGNED_OUT') !== -1 ? 'انتهت الجلسة، أعد الدخول.' : 'حاول مرة أخرى.');
+      var why = String(err.message || '');
+      msg.textContent = why.indexOf('SIGNED_OUT') !== -1
+        ? 'انتهت الجلسة، أعد الدخول ثم حاول مرة أخرى.'
+        : 'تعذّر الحفظ، لم يتم تغيير أي شيء. حاول مرة أخرى.';
     });
   }
 
