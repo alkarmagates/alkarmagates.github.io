@@ -753,7 +753,7 @@ tbody tr[hidden] { display: none; }
 .admin-bar {
   position: fixed;
   top: 62px;
-  inset-inline-end: 16px;
+  inset-inline-start: 16px;
   z-index: 60;
   display: flex;
   align-items: center;
