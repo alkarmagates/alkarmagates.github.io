@@ -1042,6 +1042,7 @@
   }
 
   var COVER_KEY = 'cover_url';
+  var THEME_KEY = 'theme';
 
   function authHeaders(extra) {
     var h = { apikey: SB_KEY, Authorization: 'Bearer ' + (session ? session.access_token : SB_KEY) };
@@ -1062,6 +1063,66 @@
     if (!img || !url) return;
     img.removeAttribute('srcset');
     img.src = url;
+  }
+
+  function themeNow() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  }
+
+  function applyTheme(mode) {
+    var dark = mode === 'dark';
+    if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+    else document.documentElement.removeAttribute('data-theme');
+    try { localStorage.setItem('ag-theme', dark ? 'dark' : 'light'); } catch (e) {}
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#0a1014' : '#0a1018');
+    updateThemeButton();
+  }
+
+  function publicTheme() {
+    return fetch(SB_URL + '/rest/v1/settings?key=eq.' + THEME_KEY + '&select=value', {
+      cache: 'no-store', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
+    }).then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (rows) {
+        var v = rows && rows.length ? rows[0].value : null;
+        if (v === 'dark' || v === 'light') applyTheme(v);
+        return v;
+      })
+      .catch(function () { return null; });
+  }
+
+  function updateThemeButton() {
+    var btn = el('set-theme');
+    if (!btn) return;
+    var dark = themeNow() === 'dark';
+    btn.textContent = dark ? 'رجّعه فاتح' : 'خلّيه غامق';
+    var st = el('set-theme-state');
+    if (st) st.textContent = dark ? 'الموقع دلوقتي غامق.' : 'الموقع دلوقتي فاتح.';
+  }
+
+  function toggleTheme() {
+    var next = themeNow() === 'dark' ? 'light' : 'dark';
+    var btn = el('set-theme');
+    var m = el('set-theme-msg');
+    m.hidden = false;
+    m.textContent = 'جارٍ الحفظ…';
+    btn.disabled = true;
+    validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return fetch(SB_URL + '/rest/v1/settings', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
+        body: JSON.stringify([{ key: THEME_KEY, value: next }])
+      });
+    }).then(function (r) {
+      if (!r.ok) throw new Error('SAVE');
+      btn.disabled = false;
+      applyTheme(next);
+      m.textContent = 'تم تغيير اللون.';
+    }, function () {
+      btn.disabled = false;
+      m.textContent = 'تعذّر تغيير اللون. جرّب تاني.';
+    });
   }
 
   function uploadCover() {
@@ -1185,6 +1246,12 @@
           '<p class="admin-msg" id="set-img-msg" hidden></p>' +
         '</div>' +
         '<div class="set-block">' +
+          '<h3 class="set-head">لون الموقع</h3>' +
+          '<p class="set-hint" id="set-theme-state">الموقع دلوقتي فاتح.</p>' +
+          '<button class="btn" type="button" id="set-theme">خلّيه غامق</button>' +
+          '<p class="admin-msg" id="set-theme-msg" hidden></p>' +
+        '</div>' +
+        '<div class="set-block">' +
           '<h3 class="set-head">المشرفون</h3>' +
           '<ul class="admin-list" id="set-admins"></ul>' +
           '<div class="admin-add"><input id="set-admin-email" type="email" dir="ltr" placeholder="name@example.com">' +
@@ -1207,6 +1274,7 @@
     el('set-save').addEventListener('click', changePin);
     el('set-upload').addEventListener('click', uploadCover);
     el('set-admin-add').addEventListener('click', addAdmin);
+    el('set-theme').addEventListener('click', toggleTheme);
     return settingsEl;
   }
 
@@ -1219,6 +1287,8 @@
     m.hidden = true;
     el('set-img-msg').hidden = true;
     el('set-admin-msg').hidden = true;
+    el('set-theme-msg').hidden = true;
+    updateThemeButton();
     settingsEl.hidden = false;
     loadAdmins();
     el('set-cur').focus();
@@ -1374,6 +1444,7 @@
   adoptAuthHash();
   readSession();
   validSession().then(function () {
+    publicTheme();
     if (!isEditor()) { hasPin = null; renderAdminBar(); publicCover().then(applyCover); return load(); }
     publicCover().then(applyCover);
     return fetchUser().then(function (u) {

@@ -861,3 +861,49 @@ tbody tr[hidden] { display: none; }
 .admin-add { display: flex; gap: 8px; align-items: center; }
 .admin-add input { flex: 1; padding: 8px 9px; border: 1px solid var(--line); border-radius: 2px; font: inherit; font-size: 13px; }
 .set-block input[type=file] { font-size: 12px; }
+
+/* ------------------------------------------------------------ dark theme */
+
+html[data-theme="dark"] {
+  --bg: #0a1014;
+  --bg-deep: #0d141a;
+  --surface: #111a20;
+  --surface-2: #0e161c;
+  --ink: #edf0ea;
+  --ink-2: #c4ccc6;
+  --muted: #93a09a;
+  --faint: #6e7c76;
+  --line: #22303a;
+  --line-2: #1a252d;
+  --gold: #c9a35e;
+  --gold-bright: #dfba79;
+  --gold-line: rgba(201, 163, 94, .28);
+  --gold-tint: rgba(201, 163, 94, .10);
+  --clay: #d98a72;
+  --clay-line: rgba(217, 138, 114, .34);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 14px 30px -26px rgba(0, 0, 0, .9);
+  color-scheme: dark;
+}
+
+html[data-theme="dark"] .hero { background: #101820; }
+html[data-theme="dark"] .hero-img { filter: brightness(.82) saturate(.95); }
+html[data-theme="dark"] .controls { background: rgba(10, 16, 20, .94); }
+html[data-theme="dark"] .btn:hover { background: rgba(201, 163, 94, .14); }
+html[data-theme="dark"] .chip:hover,
+html[data-theme="dark"] .btn--ghost:hover { border-color: #33424c; }
+html[data-theme="dark"] .band-bar { background: rgba(255, 255, 255, .09); }
+html[data-theme="dark"] .empty { color: #7d8a84; }
+html[data-theme="dark"] .foot-meta { color: #7d8a84; }
+html[data-theme="dark"] .pill--off { color: #a7b2ac; border-color: var(--line); background: #162027; }
+html[data-theme="dark"] .admin-bar { background: #111a20; }
+html[data-theme="dark"] .veil-card { background: #111a20; }
+html[data-theme="dark"] .veil { background: rgba(3, 7, 9, .62); }
+html[data-theme="dark"] .fld input,
+html[data-theme="dark"] .fld textarea,
+html[data-theme="dark"] .pin-input { background: #0d151a; }
+html[data-theme="dark"] .pin-input--email { background: #0b1217; }
+html[data-theme="dark"] .edit-btn:hover { background: rgba(201, 163, 94, .12); }
+html[data-theme="dark"] .veil-msg,
+html[data-theme="dark"] .admin-msg { color: #e08c74; }
+html[data-theme="dark"] .skip-link { color: #0a1014; }
+.set-hint { margin: 0; font-size: 12px; color: var(--muted); }
