@@ -1041,6 +1041,133 @@
     bar.hidden = true;
   }
 
+  var COVER_KEY = 'cover_url';
+
+  function authHeaders(extra) {
+    var h = { apikey: SB_KEY, Authorization: 'Bearer ' + (session ? session.access_token : SB_KEY) };
+    if (extra) { Object.keys(extra).forEach(function (k) { h[k] = extra[k]; }); }
+    return h;
+  }
+
+  function publicCover() {
+    return fetch(SB_URL + '/rest/v1/settings?key=eq.' + COVER_KEY + '&select=value', {
+      cache: 'no-store', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
+    }).then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (rows) { return rows && rows.length ? rows[0].value : null; })
+      .catch(function () { return null; });
+  }
+
+  function applyCover(url) {
+    var img = document.querySelector('.hero-img');
+    if (!img || !url) return;
+    img.removeAttribute('srcset');
+    img.src = url;
+  }
+
+  function uploadCover() {
+    var f = el('set-file').files && el('set-file').files[0];
+    var m = el('set-img-msg');
+    m.hidden = false;
+    if (!f) { m.textContent = 'اختار صورة الأول.'; return; }
+    var ok = ['image/jpeg', 'image/png', 'image/webp'];
+    if (ok.indexOf(f.type) === -1) { m.textContent = 'الصورة لازم تكون jpg أو png أو webp.'; return; }
+    if (f.size > 3 * 1024 * 1024) { m.textContent = 'الصورة كبيرة. الحد الأقصى 3 ميجا.'; return; }
+
+    var ext = f.type === 'image/png' ? 'png' : (f.type === 'image/webp' ? 'webp' : 'jpg');
+    var name = 'cover-' + Date.now() + '.' + ext;
+    var btn = el('set-upload');
+    btn.disabled = true;
+    m.textContent = 'جارٍ الرفع…';
+
+    validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      return fetch(SB_URL + '/storage/v1/object/covers/' + name, {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': f.type, 'x-upsert': 'true' }),
+        body: f
+      });
+    }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error('UPLOAD'); });
+      var url = SB_URL + '/storage/v1/object/public/covers/' + name;
+      return fetch(SB_URL + '/rest/v1/settings', {
+        method: 'POST',
+        headers: authHeaders({ 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
+        body: JSON.stringify([{ key: COVER_KEY, value: url }])
+      }).then(function (r2) {
+        if (!r2.ok) throw new Error('SAVE');
+        return url;
+      });
+    }).then(function (url) {
+      btn.disabled = false;
+      m.textContent = 'تم تغيير الصورة.';
+      applyCover(url);
+    }, function () {
+      btn.disabled = false;
+      m.textContent = 'تعذّر رفع الصورة. جرّب صورة أصغر أو نوع تاني.';
+    });
+  }
+
+  function loadAdmins() {
+    var list = el('set-admins');
+    if (!list) return;
+    list.innerHTML = '<li>جارٍ التحميل…</li>';
+    validSession().then(function (s) {
+      if (!s) return [];
+      return fetch(SB_URL + '/rest/v1/admins?select=email', { headers: authHeaders() })
+        .then(function (r) { return r.ok ? r.json() : []; });
+    }).then(function (rows) {
+      if (!rows.length) { list.innerHTML = '<li>لا يوجد مشرفون.</li>'; return; }
+      list.innerHTML = rows.map(function (a) {
+        return '<li><span dir="ltr">' + esc(a.email) + '</span>' +
+          '<button class="btn btn--ghost" type="button" data-remove="' + esc(a.email) + '">إزالة</button></li>';
+      }).join('');
+      Array.prototype.forEach.call(list.querySelectorAll('[data-remove]'), function (b) {
+        b.addEventListener('click', function () { removeAdmin(b.getAttribute('data-remove')); });
+      });
+    }, function () {
+      list.innerHTML = '<li>تعذّر تحميل القائمة.</li>';
+    });
+  }
+
+  function addAdmin() {
+    var input = el('set-admin-email');
+    var m = el('set-admin-msg');
+    var email = (input.value || '').trim().toLowerCase();
+    m.hidden = false;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { m.textContent = 'اكتب بريداً صحيحاً.'; return; }
+    el('set-admin-add').disabled = true;
+    fetch(SB_URL + '/rest/v1/admins', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' }),
+      body: JSON.stringify([{ email: email }])
+    }).then(function (r) {
+      el('set-admin-add').disabled = false;
+      if (!r.ok) throw new Error('ADD');
+      m.textContent = 'تمت الإضافة.';
+      input.value = '';
+      loadAdmins();
+    }, function () {
+      el('set-admin-add').disabled = false;
+      m.textContent = 'تعذّرت الإضافة. جرّب تاني.';
+    });
+  }
+
+  function removeAdmin(email) {
+    var m = el('set-admin-msg');
+    var items = el('set-admins').querySelectorAll('li');
+    m.hidden = false;
+    if (items.length <= 1) { m.textContent = 'لازم يفضل مشرف واحد على الأقل.'; return; }
+    fetch(SB_URL + '/rest/v1/admins?email=eq.' + encodeURIComponent(email), {
+      method: 'DELETE', headers: authHeaders()
+    }).then(function (r) {
+      if (!r.ok) throw new Error('DEL');
+      m.textContent = 'تمت الإزالة.';
+      loadAdmins();
+    }, function () {
+      m.textContent = 'تعذّرت الإزالة. جرّب تاني.';
+    });
+  }
+
   var settingsEl = null;
 
   function buildSettings() {
@@ -1051,6 +1178,19 @@
     settingsEl.innerHTML =
       '<div class="veil-card" role="dialog" aria-modal="true" aria-labelledby="set-title">' +
         '<h2 id="set-title" class="veil-title">الإعدادات</h2>' +
+        '<div class="set-block">' +
+          '<h3 class="set-head">صورة الغلاف</h3>' +
+          '<input id="set-file" type="file" accept="image/jpeg,image/png,image/webp">' +
+          '<button class="btn" type="button" id="set-upload">حفظ الصورة</button>' +
+          '<p class="admin-msg" id="set-img-msg" hidden></p>' +
+        '</div>' +
+        '<div class="set-block">' +
+          '<h3 class="set-head">المشرفون</h3>' +
+          '<ul class="admin-list" id="set-admins"></ul>' +
+          '<div class="admin-add"><input id="set-admin-email" type="email" dir="ltr" placeholder="name@example.com">' +
+          '<button class="btn" type="button" id="set-admin-add">إضافة</button></div>' +
+          '<p class="admin-msg" id="set-admin-msg" hidden></p>' +
+        '</div>' +
         '<div class="set-block">' +
           '<h3 class="set-head">تغيير الرقم السري</h3>' +
           '<label class="fld"><span>الرقم الحالي</span><input id="set-cur" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••"></label>' +
@@ -1065,6 +1205,8 @@
     el('set-close').addEventListener('click', function () { settingsEl.hidden = true; });
     settingsEl.addEventListener('click', function (e) { if (e.target === settingsEl) settingsEl.hidden = true; });
     el('set-save').addEventListener('click', changePin);
+    el('set-upload').addEventListener('click', uploadCover);
+    el('set-admin-add').addEventListener('click', addAdmin);
     return settingsEl;
   }
 
@@ -1075,7 +1217,10 @@
     el('set-new2').value = '';
     var m = el('set-msg');
     m.hidden = true;
+    el('set-img-msg').hidden = true;
+    el('set-admin-msg').hidden = true;
     settingsEl.hidden = false;
+    loadAdmins();
     el('set-cur').focus();
   }
 
@@ -1229,7 +1374,8 @@
   adoptAuthHash();
   readSession();
   validSession().then(function () {
-    if (!isEditor()) { hasPin = null; renderAdminBar(); return load(); }
+    if (!isEditor()) { hasPin = null; renderAdminBar(); publicCover().then(applyCover); return load(); }
+    publicCover().then(applyCover);
     return fetchUser().then(function (u) {
       hasPin = !!(u && u.user_metadata && u.user_metadata.has_pin);
       renderAdminBar();
