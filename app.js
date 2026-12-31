@@ -11,6 +11,17 @@
   var KNOWN_BANDS = ['100', '200', '300', '400', '500'];
   var OTHER_BAND = 'أخرى';
 
+  /* Section names, as the owner writes them: no bare numbers on the page. */
+  var BAND_NAMES = {
+    '100': 'قسم فيلل الميات',
+    '200': 'قسم فيلل الميتينات',
+    '300': 'قسم فيلل التلتميات',
+    '400': 'قسم فيلل الربعميات',
+    '500': 'قسم فيلل الخمسميات',
+    'أخرى': 'قسم أخرى'
+  };
+  function bandName(key) { return BAND_NAMES[key] || ('قسم ' + key); }
+
   var STAT_DEFS = [
     { key: 'total',       label: 'كل الفلل' },
     { key: 'delivered',   label: 'متسلمة' },
@@ -112,10 +123,11 @@
     permitEnd:   ['تصريح نهاية', 'تاريخ نهاية التصريح', 'نهاية التصريح', 'تاريخ النهاية', 'تاريخ انتهاء التصريح'],
     violation:   ['مخالفة', 'المخالفة'],
     occupancy:   ['السكن', 'سكن', 'الإقامة'],
-    notes:       ['ملاحظات', 'ملاحظة', 'تعليقات']
+    notes:       ['ملاحظات', 'ملاحظة', 'تعليقات'],
+    owner:       ['اسم المالك', 'المالك', 'مالك', 'owner', 'owner_name']
   };
 
-  var FIELD_ORDER = ['number', 'band', 'delivery', 'finishing', 'permitStart', 'permitEnd', 'violation', 'occupancy', 'notes'];
+  var FIELD_ORDER = ['number', 'band', 'delivery', 'finishing', 'permitStart', 'permitEnd', 'violation', 'occupancy', 'notes', 'owner'];
 
   function mapHeader(headerRow) {
     var normed = headerRow.map(norm);
@@ -292,6 +304,7 @@
         occupancy: classifyOccupancy(cell(r, 'occupancy')),
         occupancyRaw: cell(r, 'occupancy'),
         notes: cell(r, 'notes'),
+        owner: cell(r, 'owner'),
         searchKey: norm(number).replace(/\s+/g, '').toLowerCase()
       });
     });
@@ -369,6 +382,12 @@
     var noOccupancy = v.occupancy === 'unknown' && !v.occupancyRaw;
     return '<tr>' +
       '<td class="cell-villa" data-label="الفيلا"><span class="villa-num">' + esc(v.number) + '</span>' +
+        (v.owner ? '<span class="villa-owner">' + esc(v.owner) + '</span>' : '') +
+        (isEditor() && DELEGATES[v.number]
+          ? '<span class="villa-delegate">المفوّض: ' + esc(DELEGATES[v.number].name || '—') +
+            (DELEGATES[v.number].phone ? ' · <span dir="ltr">' + esc(DELEGATES[v.number].phone) + '</span>' : '') +
+            '</span>'
+          : '') +
         (pendingMap[v.number] ? '<span class="pending-tag">مستني النت</span>' : '') +
         (isEditor() ? '<button class="edit-btn" type="button" data-villa="' + esc(v.number) + '" aria-label="تعديل الفيلا ' + esc(v.number) + '">✎</button>' : '') +
       '</td>' +
@@ -413,14 +432,21 @@
     var order = bandOrder(state.villas);
     state.bands = [];
 
+    /* Sections open only when he taps one, so keep whichever he opened open
+       across a re-render (after a save, a refresh, a filter). */
+    var openBefore = {};
+    Array.prototype.slice.call(bandsEl.querySelectorAll('.band')).forEach(function (b) {
+      if (b.open) openBefore[b.getAttribute('data-band')] = true;
+    });
+
     bandsEl.innerHTML = order.map(function (key) {
       var rows = state.villas.filter(function (v) { return v.band === key; });
       var c = computeCounts(rows);
       var pct = c.total ? Math.round((c.delivered / c.total) * 100) : 0;
-      return '<details class="band" open>' +
+      return '<details class="band" data-band="' + esc(key) + '"' + (openBefore[key] ? ' open' : '') + '>' +
         '<summary>' +
           '<span class="band-head">' +
-            '<span class="band-title">قسم <span class="band-key">' + esc(key) + '</span></span>' +
+            '<span class="band-title">' + esc(bandName(key)) + '</span>' +
             '<span class="band-tally">' +
               '<span class="tally tally--ok"><b>' + fmtNum(c.delivered) + '</b> متسلمة</span>' +
               '<span class="tally tally--no"><b>' + fmtNum(c.undelivered) + '</b> مش متسلمة</span>' +
@@ -454,6 +480,16 @@
     }).join('');
 
     var bandEls = Array.prototype.slice.call(bandsEl.querySelectorAll('.band'));
+
+    /* One section open at a time: tapping a closed one closes the others. */
+    bandEls.forEach(function (b) {
+      var sum = b.querySelector('summary');
+      if (!sum) return;
+      sum.addEventListener('click', function () {
+        if (b.open) return;
+        bandEls.forEach(function (o) { if (o !== b) o.open = false; });
+      });
+    });
     state.bands = order.map(function (key, i) {
       var bEl = bandEls[i];
       return {
@@ -584,6 +620,7 @@
     v.occupancyRaw = patch.occupancy || '';
     v.occupancy = classifyOccupancy(v.occupancyRaw);
     v.notes = patch.notes || '';
+    if (Object.prototype.hasOwnProperty.call(patch, 'owner_name')) v.owner = patch.owner_name || '';
   }
 
   /* Re-apply edits that have not reached the server yet, so they stay on screen. */
@@ -920,8 +957,13 @@
   var OWNER_EMAIL = 'alkarmagates1@gmail.com';
   var SESSION_KEY = 'ag-session';
 
-  var COLS = ['villa', 'band', 'delivery', 'permit_start', 'permit_end', 'finishing', 'violation', 'occupancy', 'notes'];
-  var CSV_HEAD = 'رقم الفيلا,القسم,التسليم,تصريح بداية,تصريح نهاية,حالة التشطيب,مخالفة,السكن,ملاحظات';
+  var COLS = ['villa', 'band', 'delivery', 'permit_start', 'permit_end', 'finishing', 'violation', 'occupancy', 'notes', 'owner_name'];
+  var CSV_HEAD = 'رقم الفيلا,القسم,التسليم,تصريح بداية,تصريح نهاية,حالة التشطيب,مخالفة,السكن,ملاحظات,اسم المالك';
+
+  /* The delegate's name and number are private: they live in their own table,
+     are fetched only with a signed-in token, and are never written to the
+     phone's storage, so an unsigned visitor never receives them at all. */
+  var DELEGATES = {};
 
   var session = null;
   var veil = null;
@@ -961,6 +1003,10 @@
 
   function storeSession(s) {
     session = s;
+    if (!s) {
+      DELEGATES = {};
+      if (state && state.total) { renderBands(); applyFilters(); }
+    }
     try {
       if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
       else localStorage.removeItem(SESSION_KEY);
@@ -1048,6 +1094,51 @@
     }).then(function (rows) {
       if (!Array.isArray(rows) || !rows.length) throw new Error('NOT_SAVED');
       return rows;
+    });
+  }
+
+  /* Private delegate records: only ever requested with the manager's token. */
+  function loadDelegates() {
+    if (!isEditor()) return Promise.resolve();
+    return validSession().then(function (s) {
+      if (!s) return null;
+      return fetch(SB_URL + '/rest/v1/villa_delegates?select=villa,name,phone', {
+        cache: 'no-store',
+        headers: authHeaders()
+      }).then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function (rows) {
+        DELEGATES = {};
+        (rows || []).forEach(function (r) {
+          if (!r || !r.villa) return;
+          DELEGATES[r.villa] = { name: r.name || '', phone: r.phone || '' };
+        });
+        if (state.total) { renderBands(); applyFilters(); }
+      });
+    }).catch(function () { /* no delegate data on screen beats a broken page */ });
+  }
+
+  function saveDelegate(villa, name, phone) {
+    return validSession().then(function (s) {
+      if (!s) throw new Error('SIGNED_OUT');
+      var url = SB_URL + '/rest/v1/villa_delegates';
+      if (!name && !phone) {
+        return fetch(url + '?villa=eq.' + encodeURIComponent(villa), {
+          method: 'DELETE',
+          headers: authHeaders()
+        });
+      }
+      return fetch(url, {
+        method: 'POST',
+        headers: authHeaders({
+          'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal'
+        }),
+        body: JSON.stringify({ villa: villa, name: name || null, phone: phone || null })
+      });
+    }).then(function (r) {
+      if (r && !r.ok) throw new Error('DELEGATE_NOT_SAVED');
     });
   }
 
@@ -1888,6 +1979,7 @@
         '<label class="fld"><span>التسليم</span><select id="f-delivery">' +
           '<option value="متسلمة">متسلمة</option><option value="مش متسلمة">مش متسلمة</option>' +
         '</select></label>' +
+        '<label class="fld"><span>اسم المالك</span><input id="f-owner" type="text" autocomplete="off"></label>' +
         '<label class="fld"><span>تصريح بداية</span><input id="f-start" type="date" dir="ltr"></label>' +
         '<label class="fld"><span>تصريح نهاية</span><input id="f-end" type="date" dir="ltr"></label>' +
         '<label class="fld"><span>مخالفة</span><select id="f-violation">' +
@@ -1897,6 +1989,11 @@
           '<option value="">—</option><option value="ساكنة">ساكنة</option><option value="فاضية">فاضية</option>' +
         '</select></label>' +
         '<label class="fld fld--wide"><span>ملاحظات</span><textarea id="f-notes" rows="3"></textarea></label>' +
+        '<div class="fld-group">' +
+          '<p class="fld-group-title">المفوّض <span class="fld-group-note">بيانات خاصة، متشوفش إلا للداخلين</span></p>' +
+          '<label class="fld"><span>اسم المفوّض</span><input id="f-delegate-name" type="text" autocomplete="off"></label>' +
+          '<label class="fld"><span>تليفون المفوّض</span><input id="f-delegate-phone" type="tel" dir="ltr" inputmode="tel" autocomplete="off"></label>' +
+        '</div>' +
         '<p class="veil-msg" id="veil-msg" hidden></p>' +
         '<div class="veil-actions">' +
           '<button class="btn" type="button" id="veil-save">حفظ</button>' +
@@ -1927,6 +2024,10 @@
     editing = v;
     el('veil-villa').textContent = v.number;
     el('f-delivery').value = v.deliveryRaw || 'مش متسلمة';
+    el('f-owner').value = v.owner || '';
+    var dg = DELEGATES[v.number] || { name: '', phone: '' };
+    el('f-delegate-name').value = dg.name || '';
+    el('f-delegate-phone').value = dg.phone || '';
     el('f-start').value = isoDate(v.permitStartRaw);
     el('f-end').value = isoDate(v.permitEndRaw);
     el('f-violation').value = v.violationRaw === 'أيوه' || v.violationRaw === 'ايوه' ? 'أيوه' : (v.violation === 'no' ? 'لأ' : '');
@@ -1948,8 +2049,11 @@
       permit_end: el('f-end').value || null,
       violation: el('f-violation').value || null,
       occupancy: el('f-occupancy').value || null,
-      notes: el('f-notes').value.trim() || null
+      notes: el('f-notes').value.trim() || null,
+      owner_name: el('f-owner').value.trim() || null
     };
+    var dName = el('f-delegate-name').value.trim();
+    var dPhone = el('f-delegate-phone').value.trim();
     var saveBtn = el('veil-save');
     var msg = el('veil-msg');
     saveBtn.disabled = true;
@@ -1957,12 +2061,28 @@
     msg.className = 'veil-msg';
     patchVilla(v.number, patch).then(function () {
       applyPatchLocally(v, patch);
+      return saveDelegate(v.number, dName, dPhone).then(function () {
+        if (dName || dPhone) DELEGATES[v.number] = { name: dName, phone: dPhone };
+        else delete DELEGATES[v.number];
+      }, function () {
+        throw new Error('DELEGATE_PENDING');
+      });
+    }).then(function () {
       saveBtn.disabled = false;
       closeVeil();
       renderStats();
       renderBands();
       applyFilters();
     }, function (err) {
+      if (String(err && err.message) === 'DELEGATE_PENDING') {
+        saveBtn.disabled = false;
+        msg.hidden = false;
+        msg.className = 'veil-msg veil-msg--wait';
+        msg.textContent = 'بيانات الفيلا اتحفظت. بيانات المفوّض لوحدها محتاجة نت، اضغط حفظ تاني لما النت يرجع.';
+        renderBands();
+        applyFilters();
+        return;
+      }
       saveBtn.disabled = false;
       msg.hidden = false;
       var why = String(err.message || '');
@@ -2052,14 +2172,17 @@
         if (blocked) { storeSession(null); location.reload(); throw new Error('BLOCKED'); }
         refreshAdmin();
         load();
+        loadDelegates();
       }, function () {
         refreshAdmin();
         load();
+        loadDelegates();
       });
     }, function () {
       hasPin = true;
       refreshAdmin();
       load();
+      loadDelegates();
     });
   });
 })();

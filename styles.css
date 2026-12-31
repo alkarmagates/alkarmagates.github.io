@@ -9,7 +9,7 @@
   font-style: normal;
   font-weight: 200 1000;
   font-display: swap;
-  src: url('assets/cairo-arabic.woff2') format('woff2');
+  src: url('cairo-arabic.woff2') format('woff2');
   unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF,
                  U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
                  U+FE70-FE74, U+FE76-FEFC;
@@ -19,7 +19,7 @@
   font-style: normal;
   font-weight: 200 1000;
   font-display: swap;
-  src: url('assets/cairo-latin.woff2') format('woff2');
+  src: url('cairo-latin.woff2') format('woff2');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
                  U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC,
                  U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
@@ -492,7 +492,7 @@ table {
   font-size: 13.5px;
 }
 
-.c-villa { width: 96px; }
+.c-villa { width: 152px; }
 .c-delivery { width: 132px; }
 .c-finish { width: 118px; }
 .c-permit-start { width: 124px; }
@@ -528,6 +528,45 @@ tbody tr[hidden] { display: none; }
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
+
+/* The owner's name sits under the villa number, in the same cell. */
+.villa-owner {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Manager only: the delegate's name and number, never rendered for a visitor. */
+.villa-delegate {
+  display: block;
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--gold);
+  max-width: 150px;
+  white-space: normal;
+}
+
+.fld-group {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+.fld-group-title {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.fld-group-note { font-weight: 400; color: var(--faint); }
 
 .cell-permit-start, .cell-permit-end { white-space: nowrap; }
 
