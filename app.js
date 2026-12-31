@@ -1289,14 +1289,24 @@
     return fetch(SB_URL + '/rest/v1/settings?key=eq.' + COVER_KEY + '&select=value', {
       cache: 'no-store', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
     }).then(function (r) { return r.ok ? r.json() : []; })
-      .then(function (rows) { return rows && rows.length ? rows[0].value : null; })
-      .catch(function () { return null; });
+      .then(function (rows) {
+        var url = rows && rows.length ? rows[0].value : null;
+        if (url) writeJSON('ag-cover', url);
+        return url || readJSON('ag-cover', null);
+      })
+      .catch(function () { return readJSON('ag-cover', null); });
   }
 
   function applyCover(url) {
     var img = document.querySelector('.hero-img');
     if (!img || !url) return;
     img.removeAttribute('srcset');
+    /* If the saved cover cannot be loaded (no connection and never stored),
+       fall back to the photo that ships with the page instead of a broken image. */
+    img.onerror = function () {
+      img.onerror = null;
+      img.src = 'hero-1280.jpg';
+    };
     img.src = url;
   }
 
