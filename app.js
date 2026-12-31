@@ -985,6 +985,10 @@
   var SB_KEY = 'sb_publishable_RpiqGg3IxSui9UuoExQQ_g_T1DIGWcd';
   var OWNER_EMAIL = 'alkarmagates1@gmail.com';
   var SESSION_KEY = 'ag-session';
+  /* Nobody stays signed in: the session lives in this tab only, so opening the
+     site or the installed app again asks for the email and PIN. A session also
+     ends after this many minutes without any use. */
+  var IDLE_LOCK_MINUTES = 30;
 
   var COLS = ['villa', 'band', 'delivery', 'permit_start', 'permit_end', 'finishing', 'violation', 'occupancy', 'notes', 'owner_name'];
   var CSV_HEAD = 'رقم الفيلا,القسم,التسليم,تصريح بداية,تصريح نهاية,حالة التشطيب,مخالفة,السكن,ملاحظات,اسم المالك';
@@ -1029,7 +1033,10 @@
   }
 
   function readSession() {
-    try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { session = null; }
+    /* Anything an older version left in localStorage is dropped: that was the
+       remembered login, and it must not keep anyone signed in. */
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+    try { session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch (e) { session = null; }
     return session;
   }
 
@@ -1040,8 +1047,8 @@
       if (state && state.total) { renderBands(); applyFilters(); }
     }
     try {
-      if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s));
-      else localStorage.removeItem(SESSION_KEY);
+      if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      else sessionStorage.removeItem(SESSION_KEY);
     } catch (e) {}
   }
 
@@ -2286,6 +2293,21 @@
       });
     }
   }
+
+  /* Leave the page open and unused for a while: ask for the PIN again. */
+  (function idleLock() {
+    var last = Date.now();
+    function touch() { last = Date.now(); }
+    ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'].forEach(function (ev) {
+      window.addEventListener(ev, touch, { passive: true });
+    });
+    setInterval(function () {
+      if (!session || !session.access_token) return;
+      if (Date.now() - last < IDLE_LOCK_MINUTES * 60000) return;
+      storeSession(null);
+      location.reload();
+    }, 30000);
+  })();
 
   ensureAdminToggle();
 
