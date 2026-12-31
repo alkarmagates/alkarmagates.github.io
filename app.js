@@ -758,9 +758,11 @@
   function fetchLive(quiet) {
     if (!quiet) setBusy(true);
 
+    var settled = false;
+    var timer = null;
     var req = new Promise(function (resolve, reject) {
-      var settled = false;
-      var timer = setTimeout(function () {
+      timer = setTimeout(function () {
+        if (settled) return;
         settled = true;
         reject(new Error('TIMEOUT'));
       }, LIVE_TIMEOUT);
@@ -783,17 +785,15 @@
       });
     });
 
-    return new Promise(function (resolve) {
-      req.then(
-        function () { clearTimeout(timer); setBusy(false); resolve(null); },
-        function (err) {
-          clearTimeout(timer);
-          setBusy(false);
-          var aborted = err && (err.name === 'AbortError' || /abort/i.test(String(err.message || '')));
-          resolve(aborted ? new Error('TIMEOUT') : (err || new Error('FETCH_FAILED')));
-        }
-      );
-    });
+    return req.then(
+      function () { clearTimeout(timer); setBusy(false); return null; },
+      function (err) {
+        clearTimeout(timer);
+        setBusy(false);
+        var aborted = err && (err.name === 'AbortError' || /abort/i.test(String(err.message || '')));
+        return aborted ? new Error('TIMEOUT') : (err || new Error('FETCH_FAILED'));
+      }
+    );
   }
 
   /* Quiet background refresh: never blanks the page, keeps the saved data if the
@@ -1700,21 +1700,47 @@
     });
   }
 
+  var CONTACTS_KEY = 'ag-contacts';
+
+  function cachedContacts() {
+    var rows = readJSON(CONTACTS_KEY, null);
+    return Array.isArray(rows) ? rows : null;
+  }
+
   function loadPublicContacts() {
     var list = el('contacts-list');
     if (!list) return;
+
+    /* Show the numbers already saved on the phone first, so they are readable
+       with no connection and never blink away while the request runs. */
+    var saved = cachedContacts();
+    if (saved && saved.length) renderPublicContacts(saved);
+
     fetch(SB_URL + '/rest/v1/contacts?select=name,phone,is_emergency&order=is_emergency.desc,name.asc', {
       cache: 'no-store', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
-    }).then(function (r) { return r.ok ? r.json() : []; })
-      .then(function (rows) { renderPublicContacts(rows || []); })
-      .catch(function () { renderPublicContacts([]); });
+    }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+      .then(function (rows) {
+        rows = rows || [];
+        writeJSON(CONTACTS_KEY, rows);
+        renderPublicContacts(rows);
+      })
+      .catch(function () {
+        var keep = cachedContacts();
+        if (keep && keep.length) renderPublicContacts(keep);
+        else renderPublicContacts([], true);
+      });
   }
 
-  function renderPublicContacts(rows) {
+  function renderPublicContacts(rows, failed) {
     var list = el('contacts-list');
     if (!list) return;
-    if (!rows.length) {
-      list.innerHTML = '<li class="contacts-empty">لسه مفيش أرقام متسجلة. الأرقام هتظهر هنا أول ما تتضاف.</li>';
+    if (!rows || !rows.length) {
+      list.innerHTML = '<li class="contacts-empty">' + (failed
+        ? 'مفيش نت دلوقتي، فالأرقام مش ظاهرة. هتظهر أول ما النت يرجع.'
+        : 'لسه مفيش أرقام متسجلة. الأرقام هتظهر هنا أول ما تتضاف.') + '</li>';
       return;
     }
     list.innerHTML = rows.map(function (c) {
