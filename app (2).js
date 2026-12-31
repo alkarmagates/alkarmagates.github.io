@@ -369,6 +369,7 @@
     var noOccupancy = v.occupancy === 'unknown' && !v.occupancyRaw;
     return '<tr>' +
       '<td class="cell-villa" data-label="الفيلا"><span class="villa-num">' + esc(v.number) + '</span>' +
+        (pendingMap[v.number] ? '<span class="pending-tag">مستني النت</span>' : '') +
         (isEditor() ? '<button class="edit-btn" type="button" data-villa="' + esc(v.number) + '" aria-label="تعديل الفيلا ' + esc(v.number) + '">✎</button>' : '') +
       '</td>' +
       '<td class="cell-delivery" data-label="التسليم">' + deliveryCell(v) + '</td>' +
@@ -531,6 +532,146 @@
 
   /* --------------------------------------------------------- page state */
 
+  /* ------------------------------------------------------- offline state */
+  var DATA_KEY = 'ag-data';
+  var QUEUE_KEY = 'ag-queue';
+  var pendingMap = {};
+
+  function readJSON(key, fallback) {
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }
+    catch (e) { return fallback; }
+  }
+  function writeJSON(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+  function saveDataCache(csv) { writeJSON(DATA_KEY, { csv: csv, at: new Date().toISOString() }); }
+  function readDataCache() {
+    var d = readJSON(DATA_KEY, null);
+    return d && d.csv ? d : null;
+  }
+  function savedLabel(at) {
+    var d = new Date(at);
+    if (isNaN(d.getTime())) return 'آخر بيانات محفوظة';
+    var day = d.getDate() + '/' + (d.getMonth() + 1);
+    var time = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }).format(d);
+    return 'آخر بيانات محفوظة · ' + day + ' · ' + time;
+  }
+
+  function queueList() {
+    var q = readJSON(QUEUE_KEY, []);
+    return Array.isArray(q) ? q : [];
+  }
+  function queueWrite(q) { writeJSON(QUEUE_KEY, q); paintNetState(); }
+  function queuePatch(villa, patch) {
+    var q = queueList().filter(function (e) { return e.villa !== villa; });
+    q.push({ villa: villa, patch: patch, at: new Date().toISOString() });
+    /* a fresh edit is not marked as needing a sign-in */
+    queueWrite(q);
+  }
+  function queueDrop(entry) {
+    queueWrite(queueList().filter(function (x) { return !(x.villa === entry.villa && x.at === entry.at); }));
+  }
+
+  function applyPatchLocally(v, patch) {
+    v.deliveryRaw = patch.delivery || '';
+    v.delivery = classifyDelivery(v.deliveryRaw);
+    v.permitStartRaw = patch.permit_start || '';
+    v.permitStart = parseDate(v.permitStartRaw);
+    v.permitEndRaw = patch.permit_end || '';
+    v.permitEnd = parseDate(v.permitEndRaw);
+    v.violationRaw = patch.violation || '';
+    v.violation = classifyViolation(v.violationRaw);
+    v.occupancyRaw = patch.occupancy || '';
+    v.occupancy = classifyOccupancy(v.occupancyRaw);
+    v.notes = patch.notes || '';
+  }
+
+  /* Re-apply edits that have not reached the server yet, so they stay on screen. */
+  function applyQueuedToState() {
+    var q = queueList();
+    if (!q.length || !state.total) return;
+    var byNum = {};
+    state.villas.forEach(function (v) { byNum[v.number] = v; });
+    q.forEach(function (e) { if (byNum[e.villa]) applyPatchLocally(byNum[e.villa], e.patch); });
+    renderStats();
+    renderBands();
+    applyFilters();
+  }
+
+  function isNetworkError(err) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+    var m = String((err && err.message) || err || '');
+    if (err && err.name === 'TypeError') return true;
+    return /Failed to fetch|NetworkError|network error|load failed|TIMEOUT|aborted|HTTP 5\d\d/i.test(m);
+  }
+
+  var flushing = false;
+  /* Send the edits that were saved while there was no connection. */
+  function flushQueue() {
+    var q = queueList();
+    if (!q.length || flushing || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      return Promise.resolve(0);
+    }
+    flushing = true;
+    var sent = 0;
+    function next(i) {
+      if (i >= q.length) return Promise.resolve(sent);
+      var e = q[i];
+      return patchVilla(e.villa, e.patch).then(function () {
+        sent++;
+        queueDrop(e);
+        return next(i + 1);
+      }, function (err) {
+        var why = String((err && err.message) || '');
+        if (isNetworkError(err)) return sent;      /* still offline: keep everything */
+        if (why === 'SIGNED_OUT' || /HTTP 40[13]/.test(why) || /HTTP 429/.test(why)) {
+          /* Needs a sign-in (or a moment): keep the edit and say so. */
+          var q2 = queueList().map(function (x) {
+            return x.villa === e.villa && x.at === e.at ? { villa: x.villa, patch: x.patch, at: x.at, needsLogin: true } : x;
+          });
+          queueWrite(q2);
+          return sent;
+        }
+        queueDrop(e);                              /* the server rejected the values: drop this one only */
+        return next(i + 1);
+      });
+    }
+    return next(0).then(function (n) {
+      flushing = false;
+      if (sent) { renderStats(); renderBands(); applyFilters(); }
+      return n;
+    }, function () { flushing = false; return sent; });
+  }
+
+  function paintNetState() {
+    var q = queueList();
+    pendingMap = {};
+    q.forEach(function (e) { pendingMap[e.villa] = true; });
+    var bar = el('netbar');
+    var text = el('netbar-text');
+    if (!bar || !text) return;
+    var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    if (offline) {
+      text.textContent = q.length
+        ? 'مفيش نت دلوقتي. اللي على الشاشة آخر بيانات اتحفظت على الموبايل، وفي ' + fmtNum(q.length) + ' تعديل مستني النت — هيتّبعت لوحده أول ما يرجع.'
+        : 'مفيش نت دلوقتي. اللي على الشاشة آخر بيانات اتحفظت على الموبايل، وأول ما النت يرجع هيتحدّث لوحده.';
+      bar.hidden = false;
+      bar.classList.remove('netbar--wait');
+      return;
+    }
+    if (q.length) {
+      var needsLogin = q.some(function (e) { return e.needsLogin; });
+      text.textContent = needsLogin
+        ? 'في ' + fmtNum(q.length) + ' تعديل محفوظ على الموبايل. ادخل بحسابك وهيتّبعت لوحده.'
+        : 'في ' + fmtNum(q.length) + ' تعديل اتحفظ على الموبايل ومستني النت. هيتّبعت لوحده أول ما يرجع.';
+      bar.hidden = false;
+      bar.classList.add('netbar--wait');
+      return;
+    }
+    bar.hidden = true;
+    bar.classList.remove('netbar--wait');
+  }
+
   var SNAPSHOT_URL = 'data.csv';
   /* Capture time of data.csv. Rewrite this line whenever the snapshot is refreshed. */
   var SNAPSHOT_AT = '2026-12-30T15:11:00+02:00';
@@ -629,6 +770,7 @@
         clearTimeout(timer);
         try {
           applyCsv(text);
+          saveDataCache(text);
           state.source = 'live';
           stampUpdated();
           resolve();
@@ -654,9 +796,41 @@
     });
   }
 
+  /* Quiet background refresh: never blanks the page, keeps the saved data if the
+     network is gone. */
+  function refreshQuietly(onFail) {
+    fetchLive(true).then(function (err) {
+      if (!err) {
+        applyQueuedToState();
+        paintNetState();
+        return;
+      }
+      var cached = readDataCache();
+      if (state.source === 'snapshot') updatedEl.textContent = cached ? savedLabel(cached.at) : snapshotLabel();
+      paintNetState();
+      if (onFail) onFail(err);
+    });
+  }
+
   function boot() {
-    /* 1. Paint the bundled snapshot first: same origin, no external request,
-          so the header, counters and table show even with no network at all. */
+    /* 1. Paint what is already on the phone: the last data this page saved.
+          Works with the network cut, before any request is made. */
+    var cached = readDataCache();
+    var painted = false;
+    if (cached) {
+      try {
+        applyCsv(cached.csv);
+        state.source = 'snapshot';
+        updatedEl.textContent = savedLabel(cached.at);
+        applyQueuedToState();
+        painted = true;
+      } catch (e) { painted = false; }
+    }
+
+    if (painted) { refreshQuietly(); return; }
+
+    /* 2. Nothing saved yet: paint the copy bundled with the page, which the
+          offline cache also keeps, so it shows even with no network at all. */
     fetch(SNAPSHOT_URL + '?v=' + encodeURIComponent(SNAPSHOT_AT.slice(0, 16)), { cache: 'no-store', credentials: 'same-origin' })
       .then(function (res) {
         if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -666,17 +840,14 @@
         applyCsv(text);
         state.source = 'snapshot';
         updatedEl.textContent = snapshotLabel();
-        /* 3. Then refresh from the live sheet in the background. */
-        fetchLive(true).then(function (err) {
-          if (err && state.source === 'snapshot') updatedEl.textContent = snapshotLabel();
-        });
+        applyQueuedToState();
+        refreshQuietly();
       })
       .catch(function () {
-        /* No usable snapshot: go straight to the live sheet, which still has a
-           hard timeout, so the page can never sit in a loading state forever. */
+        /* No saved copy and no bundled sheet: try the live sheet, which still has
+           a hard timeout, so the page can never sit loading forever. */
         setLoading();
-        fetchLive(true).then(function (err) {
-          if (!err) return;
+        refreshQuietly(function (err) {
           var msg = String(err && err.message ? err.message : err);
           if (msg === 'SHEET_NOT_PUBLIC') showError('notpublic', '');
           else if (msg === 'EMPTY_SHEET') showError('empty', '');
@@ -690,9 +861,11 @@
     /* The refresh button: re-check the live sheet without hiding what is on screen. */
     if (state.total) {
       fetchLive(false).then(function (err) {
-        if (!err) return;
-        if (state.source === 'snapshot') updatedEl.textContent = snapshotLabel();
+        if (!err) { applyQueuedToState(); paintNetState(); return; }
+        var cached = readDataCache();
+        if (state.source === 'snapshot') updatedEl.textContent = cached ? savedLabel(cached.at) : snapshotLabel();
         else stampUpdated();
+        paintNetState();
       });
       return;
     }
@@ -1725,6 +1898,7 @@
     el('f-notes').value = v.notes || '';
     var msg = el('veil-msg');
     msg.hidden = true;
+    msg.className = 'veil-msg';
     veil.hidden = false;
     el('f-delivery').focus();
   }
@@ -1744,18 +1918,9 @@
     var msg = el('veil-msg');
     saveBtn.disabled = true;
     msg.hidden = true;
+    msg.className = 'veil-msg';
     patchVilla(v.number, patch).then(function () {
-      v.deliveryRaw = patch.delivery || '';
-      v.delivery = classifyDelivery(v.deliveryRaw);
-      v.permitStartRaw = patch.permit_start || '';
-      v.permitStart = parseDate(v.permitStartRaw);
-      v.permitEndRaw = patch.permit_end || '';
-      v.permitEnd = parseDate(v.permitEndRaw);
-      v.violationRaw = patch.violation || '';
-      v.violation = classifyViolation(v.violationRaw);
-      v.occupancyRaw = patch.occupancy || '';
-      v.occupancy = classifyOccupancy(v.occupancyRaw);
-      v.notes = patch.notes || '';
+      applyPatchLocally(v, patch);
       saveBtn.disabled = false;
       closeVeil();
       renderStats();
@@ -1765,9 +1930,23 @@
       saveBtn.disabled = false;
       msg.hidden = false;
       var why = String(err.message || '');
-      msg.textContent = why.indexOf('SIGNED_OUT') !== -1
-        ? 'انتهت الجلسة، أعد الدخول ثم حاول مرة أخرى.'
-        : 'تعذّر الحفظ، لم يتم تغيير أي شيء. حاول مرة أخرى.';
+      if (why.indexOf('SIGNED_OUT') !== -1) {
+        msg.textContent = 'انتهت الجلسة، أعد الدخول ثم حاول مرة أخرى.';
+        return;
+      }
+      /* No connection: keep the change on the phone and send it when the
+         connection is back, instead of failing and losing what he typed. */
+      if (isNetworkError(err)) {
+        queuePatch(v.number, patch);
+        applyPatchLocally(v, patch);
+        renderStats();
+        renderBands();
+        applyFilters();
+        msg.className = 'veil-msg veil-msg--wait';
+        msg.textContent = 'مفيش نت دلوقتي، فالتعديل اتحفظ على الموبايل. هيتّبعت لوحده أول ما النت يرجع.';
+        return;
+      }
+      msg.textContent = 'تعذّر الحفظ، لم يتم تغيير أي شيء. حاول مرة أخرى.';
     });
   }
 
@@ -1809,6 +1988,24 @@
   adoptAuthHash();
   readSession();
   loadPublicContacts();
+  paintNetState();
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+    flushQueue().then(function (n) { if (n) load(); });
+  }
+  window.addEventListener('offline', function () { paintNetState(); });
+  window.addEventListener('online', function () {
+    paintNetState();
+    flushQueue().then(function () {
+      paintNetState();
+      load();
+      loadPublicContacts();
+    });
+  });
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
   validSession().then(function () {
     publicTheme();
     if (!isEditor()) { hasPin = null; refreshAdmin(); publicCover().then(applyCover); return load(); }
