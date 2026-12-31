@@ -963,10 +963,10 @@
     b.addEventListener('click', function () {
       adminOpen = !adminOpen;
       if (adminOpen) {
-        renderAdminBar();
         if (!isEditor() && location.hash !== '#admin') {
           try { history.replaceState(null, '', location.pathname + location.search + '#admin'); } catch (e) {}
         }
+        renderAdminBar();
         var pinEl = el('pin-in');
         if (pinEl) pinEl.focus();
         window.scrollTo(0, 0);
