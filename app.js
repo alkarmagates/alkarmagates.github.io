@@ -1210,6 +1210,21 @@
     return authToken('password', { email: email, password: pin });
   }
 
+  /* The database counts wrong attempts per account and locks it for a while,
+     so the same lock holds from any tab or any phone. If the guard itself is
+     unreachable we fall back to the normal sign-in, so a database hiccup can
+     never keep the owner out. */
+  function loginGuard(email, pin) {
+    return fetch(SB_URL + '/rest/v1/rpc/villa_login', {
+      method: 'POST',
+      headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_email: email, p_pin: pin })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('GUARD_DOWN');
+      return r.json();
+    }).catch(function () { return null; });
+  }
+
   function fetchUser() {
     return validSession().then(function (s) {
       if (!s) return null;
@@ -1369,12 +1384,30 @@
           return;
         }
         el('pin-login').disabled = true;
-        signInWithPin(mail, pin).then(function () {
+        loginGuard(mail, pin).then(function (gate) {
+          if (gate && gate.locked) {
+            var mins = Math.max(1, Math.ceil((gate.seconds_left || 0) / 60));
+            throw new Error('LOCKED:' + mins);
+          }
+          if (gate && gate.ok === false && typeof gate.left === 'number') {
+            throw new Error('WRONG_LEFT:' + gate.left);
+          }
+          return signInWithPin(mail, pin);
+        }).then(function () {
           location.reload();
         }, function (err) {
           el('pin-login').disabled = false;
           m3.hidden = false;
           var why = String(err.message);
+          if (why.indexOf('LOCKED:') === 0) {
+            m3.textContent = 'الحساب مقفول مؤقتًا بعد محاولات غلط كتير. جرّب تاني بعد ' + why.split(':')[1] + ' دقيقة.';
+            return;
+          }
+          if (why.indexOf('WRONG_LEFT:') === 0) {
+            var left = why.split(':')[1];
+            m3.textContent = 'البريد أو الرقم مش صح. فاضل ' + left + ' محاولة قبل ما الحساب يتقفل ربع ساعة.';
+            return;
+          }
           m3.textContent = why === 'THROTTLED'
             ? 'محاولات كتير في وقت قصير. استنى شوية وجرّب تاني.'
             : (why === 'BANNED'
@@ -2066,6 +2099,9 @@
     el('f-violation').value = v.violation === 'yes' ? 'مخالفة' : '';
     el('f-occupancy').value = v.occupancy === 'occupied' ? 'ساكنة' : '';
     el('f-notes').value = v.notes || '';
+    /* Delegate names and numbers are the owner's alone. */
+    var dgBox = veil.querySelector('.fld-group');
+    if (dgBox) dgBox.style.display = (MY_ROLE === 'owner') ? '' : 'none';
     var msg = el('veil-msg');
     msg.hidden = true;
     msg.className = 'veil-msg';
@@ -2109,6 +2145,7 @@
         });
       }
       applyPatchLocally(v, patch);
+      if (MY_ROLE !== 'owner') return null;
       if (dName === delegateOrig.name && dPhone === delegateOrig.phone) return null;
       return saveDelegate(v.number, dName, dPhone).then(function () {
         if (dName || dPhone) DELEGATES[v.number] = { name: dName, phone: dPhone };
