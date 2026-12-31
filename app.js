@@ -1360,15 +1360,15 @@
     if (location.hash === '#admin') {
       bar.hidden = false;
       bar.innerHTML =
-        '<span class="admin-note">دخول المهندسين</span>' +
-        '<input class="pin-input pin-input--email" id="admin-email" type="email" dir="ltr" autocomplete="username" aria-label="البريد">' +
+        '<span class="admin-note">دخول: اكتب بريدك الإلكتروني والرقم السري</span>' +
+        '<input class="pin-input pin-input--email" id="admin-email" type="email" dir="ltr" autocomplete="username" placeholder="بريدك الإلكتروني" aria-label="بريدك الإلكتروني">' +
         '<input class="pin-input" id="pin-in" type="password" inputmode="numeric" autocomplete="current-password" maxlength="6" pattern="[0-9]*" dir="ltr" placeholder="••••••" aria-label="الرقم السري">' +
         '<button class="btn" type="button" id="pin-login">دخول</button>' +
         '<button class="btn btn--ghost" type="button" id="pin-forgot">نسيت الرقم؟ ابعتلي رابط</button>' +
         '<p class="admin-msg" id="admin-msg" hidden></p>';
       var m3 = el('admin-msg');
       var mailIn = el('admin-email');
-      mailIn.value = OWNER_EMAIL;
+      /* Everyone signs in with their own address, so the field starts empty. */
       el('pin-login').addEventListener('click', function () {
         var pin = (el('pin-in').value || '').trim();
         var mail = (mailIn.value || '').trim().toLowerCase();
