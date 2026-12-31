@@ -968,6 +968,9 @@
   var session = null;
   var veil = null;
   var editing = null;
+  /* What the delegate fields held when the form opened, so an untouched pair
+     is never written back (and an unloaded pair can never delete a record). */
+  var delegateOrig = { name: '', phone: '' };
 
   function csvCell(v) {
     var t = v == null ? '' : String(v);
@@ -2028,6 +2031,7 @@
     var dg = DELEGATES[v.number] || { name: '', phone: '' };
     el('f-delegate-name').value = dg.name || '';
     el('f-delegate-phone').value = dg.phone || '';
+    delegateOrig = { name: dg.name || '', phone: dg.phone || '' };
     el('f-start').value = isoDate(v.permitStartRaw);
     el('f-end').value = isoDate(v.permitEndRaw);
     el('f-violation').value = v.violationRaw === 'أيوه' || v.violationRaw === 'ايوه' ? 'أيوه' : (v.violation === 'no' ? 'لأ' : '');
@@ -2061,6 +2065,7 @@
     msg.className = 'veil-msg';
     patchVilla(v.number, patch).then(function () {
       applyPatchLocally(v, patch);
+      if (dName === delegateOrig.name && dPhone === delegateOrig.phone) return null;
       return saveDelegate(v.number, dName, dPhone).then(function () {
         if (dName || dPhone) DELEGATES[v.number] = { name: dName, phone: dPhone };
         else delete DELEGATES[v.number];
