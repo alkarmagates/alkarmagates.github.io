@@ -229,6 +229,7 @@
   function classifyFinishing(raw) {
     var n = norm(raw);
     if (!n) return 'unknown';
+    if (n.indexOf('منتهي') !== -1 || n.indexOf('خلص') !== -1) return 'done';
     if (n.indexOf('متوقف') !== -1 || n.indexOf('واقف') !== -1) return 'stopped';
     if (n.indexOf('شغال') !== -1 || n.indexOf('يعمل') !== -1) return 'running';
     return 'unknown';
@@ -256,6 +257,14 @@
     if (!v.permitStart) return 'none';
     if (!v.permitEnd) return 'valid';
     return v.permitEnd.key >= TODAY_KEY ? 'valid' : 'expired';
+  }
+
+  /* A villa can also be marked منتهي outright, with no dates to work it out
+     from (that is how it is written on the paper sheet). */
+  function isExpired(v) {
+    var st = permitState(v);
+    if (st === 'expired') return true;
+    return st === 'none' && v.finishing === 'done';
   }
 
   /* ------------------------------------------------------------- sheet */
@@ -343,7 +352,7 @@
   function finishingCell(v) {
     var st = permitState(v);
     if (st === 'valid') return pill('pill--ok', 'ساري');
-    if (st === 'expired') return pill('pill--warn', 'منتهي');
+    if (isExpired(v)) return pill('pill--warn', 'منتهي');
     return '<span class="empty">—</span>';
   }
 
@@ -410,7 +419,7 @@
       if (permitState(v) === 'valid') c.finishing++;
       if (v.violation === 'yes') c.violation++;
       if (v.occupancy === 'occupied') c.occupied++;
-      if (permitState(v) === 'expired') c.expired++;
+      if (isExpired(v)) c.expired++;
     });
     return c;
   }
@@ -510,7 +519,7 @@
     switch (state.filter) {
       case 'undelivered': return v.delivery === 'undelivered';
       case 'violation':   return v.violation === 'yes';
-      case 'expired':     return permitState(v) === 'expired';
+      case 'expired':     return isExpired(v);
       default:            return true;
     }
   }
@@ -2018,12 +2027,6 @@
     return '';
   }
 
-  /* Today as yyyy-mm-dd on the phone's own clock (Cairo). */
-  function todayISO() {
-    var d = new Date();
-    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
-  }
-
   function closeVeil() {
     if (veil) veil.hidden = true;
     editing = null;
@@ -2063,11 +2066,6 @@
       notes: el('f-notes').value.trim() || null,
       owner_name: el('f-owner').value.trim() || null
     };
-    /* تاريخ بداية التصريح هو يوم تسجيل التصريح: أي حفظ أو تصحيح لتاريخ الانتهاء
-       بيخلي البداية تاريخ النهارده. قاعدة الداتابيز بتعمل نفس الحاجة. */
-    var prevEnd = isoDate(v.permitEndRaw);
-    var nextEnd = patch.permit_end || '';
-    if (nextEnd !== prevEnd) patch.permit_start = nextEnd ? todayISO() : null;
     var dName = el('f-delegate-name').value.trim();
     var dPhone = el('f-delegate-phone').value.trim();
     var saveBtn = el('veil-save');
