@@ -700,7 +700,8 @@
   function paintSourceBadge() {
     var b = el('src-badge');
     if (!b) return;
-    b.hidden = (state.source === 'live');
+    var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    b.hidden = (state.source === 'live') && !offline;
   }
 
   function paintNetState() {
