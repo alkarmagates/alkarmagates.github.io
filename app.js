@@ -46,8 +46,17 @@
 
   var state = { bands: [], total: 0, filter: 'all', query: '', loading: false, source: '' };
 
-  var today = new Date();
-  var TODAY_KEY = today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate();
+  /* Today's date in Cairo, worked out fresh every time it is asked for, so a
+     villa turns منتهي on the day its permit end passes even if the page has
+     been left open for days. */
+  function todayKey() {
+    var parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    var o = {};
+    parts.forEach(function (x) { o[x.type] = x.value; });
+    return (+o.year) * 10000 + (+o.month) * 100 + (+o.day);
+  }
 
   /* ------------------------------------------------------------ helpers */
 
@@ -238,6 +247,7 @@
   function classifyViolation(raw) {
     var n = norm(raw);
     if (!n) return 'unknown';
+    if (n.indexOf('مخالف') !== -1) return 'yes';
     if (n === 'ايوه' || n === 'نعم' || n === 'yes' || n === 'true' || n === '1' || n.indexOf('ايوه') !== -1 || n.indexOf('موجود') !== -1) return 'yes';
     if (n === 'لا' || n === 'لأ' || n === 'no' || n === 'false' || n === '0' || n.indexOf('لا ') === 0 || n.indexOf('مفيش') !== -1 || n.indexOf('لا يوجد') !== -1) return 'no';
     return 'unknown';
@@ -256,15 +266,13 @@
   function permitState(v) {
     if (!v.permitStart) return 'none';
     if (!v.permitEnd) return 'valid';
-    return v.permitEnd.key >= TODAY_KEY ? 'valid' : 'expired';
+    return v.permitEnd.key >= todayKey() ? 'valid' : 'expired';
   }
 
-  /* A villa can also be marked منتهي outright, with no dates to work it out
-     from (that is how it is written on the paper sheet). */
+  /* حالة التشطيب is never typed or picked by hand: it comes from the two
+     permit dates only, so منتهي is simply a permit end that has passed. */
   function isExpired(v) {
-    var st = permitState(v);
-    if (st === 'expired') return true;
-    return st === 'none' && v.finishing === 'done';
+    return permitState(v) === 'expired';
   }
 
   /* ------------------------------------------------------------- sheet */
@@ -351,7 +359,7 @@
 
   function finishingCell(v) {
     var st = permitState(v);
-    if (st === 'valid') return pill('pill--ok', 'ساري');
+    if (st === 'valid') return pill('pill--ok', 'شغال');
     if (isExpired(v)) return pill('pill--warn', 'منتهي');
     return '<span class="empty">—</span>';
   }
@@ -361,17 +369,14 @@
     return '<span class="dates" dir="ltr">' + fmtDate(d) + '</span>';
   }
 
+  /* The word itself, or nothing: no أيوه / لأ anywhere. */
   function violationCell(v) {
-    if (v.violation === 'yes') return pill('pill--warn', 'أيوه');
-    if (v.violation === 'no') return pill('pill--off', 'لأ');
-    if (v.violationRaw) return pill('pill--plain', v.violationRaw);
+    if (v.violation === 'yes') return pill('pill--warn', 'مخالفة');
     return '<span class="empty">—</span>';
   }
 
   function occupancyCell(v) {
     if (v.occupancy === 'occupied') return pill('pill--ok', 'ساكنة');
-    if (v.occupancy === 'vacant') return pill('pill--off', 'فاضية');
-    if (v.occupancyRaw) return pill('pill--plain', v.occupancyRaw);
     return '<span class="empty">—</span>';
   }
 
@@ -388,8 +393,8 @@
 
   function rowHTML(v) {
     var noFinish = permitState(v) === 'none';
-    var noViolation = v.violation === 'unknown' && !v.violationRaw;
-    var noOccupancy = v.occupancy === 'unknown' && !v.occupancyRaw;
+    var noViolation = v.violation !== 'yes';
+    var noOccupancy = v.occupancy !== 'occupied';
     return '<tr>' +
       '<td class="cell-villa" data-label="الفيلا"><span class="villa-num">' + esc(v.number) + '</span>' +
         (v.owner ? '<span class="villa-owner">' + esc(v.owner) + '</span>' : '') +
@@ -1996,10 +2001,10 @@
         '<label class="fld"><span>تصريح بداية</span><input id="f-start" type="date" dir="ltr"></label>' +
         '<label class="fld"><span>تصريح نهاية</span><input id="f-end" type="date" dir="ltr"></label>' +
         '<label class="fld"><span>مخالفة</span><select id="f-violation">' +
-          '<option value="">—</option><option value="لأ">لأ</option><option value="أيوه">أيوه</option>' +
+          '<option value="">—</option><option value="مخالفة">مخالفة</option>' +
         '</select></label>' +
         '<label class="fld"><span>السكن</span><select id="f-occupancy">' +
-          '<option value="">—</option><option value="ساكنة">ساكنة</option><option value="فاضية">فاضية</option>' +
+          '<option value="">—</option><option value="ساكنة">ساكنة</option>' +
         '</select></label>' +
         '<label class="fld fld--wide"><span>ملاحظات</span><textarea id="f-notes" rows="3"></textarea></label>' +
         '<div class="fld-group">' +
@@ -2044,8 +2049,8 @@
     delegateOrig = { name: dg.name || '', phone: dg.phone || '' };
     el('f-start').value = isoDate(v.permitStartRaw);
     el('f-end').value = isoDate(v.permitEndRaw);
-    el('f-violation').value = v.violationRaw === 'أيوه' || v.violationRaw === 'ايوه' ? 'أيوه' : (v.violation === 'no' ? 'لأ' : '');
-    el('f-occupancy').value = v.occupancy === 'occupied' ? 'ساكنة' : (v.occupancy === 'vacant' ? 'فاضية' : '');
+    el('f-violation').value = v.violation === 'yes' ? 'مخالفة' : '';
+    el('f-occupancy').value = v.occupancy === 'occupied' ? 'ساكنة' : '';
     el('f-notes').value = v.notes || '';
     var msg = el('veil-msg');
     msg.hidden = true;
@@ -2133,6 +2138,19 @@
     var v = (state.villas || []).filter(function (x) { return x.number === num; })[0];
     if (v) openVeil(v);
   });
+
+  /* If the page is left open across midnight, re-render so a permit that ended
+     yesterday reads منتهي without anyone touching anything. */
+  (function watchDayChange() {
+    var day = todayKey();
+    function check() {
+      if (todayKey() === day) return;
+      day = todayKey();
+      try { renderStats(); renderBands(); applyFilters(); } catch (e) {}
+    }
+    setInterval(check, 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
+  })();
 
   ensureAdminToggle();
 
