@@ -1,7 +1,7 @@
 /* Alkarma Gates — keeps the page usable with no connection.
    The page itself, its styles, fonts, images and the bundled data sheet are
    stored on the phone the first time it opens. After that it opens offline. */
-var CACHE = 'ag-shell-20261231j';
+var CACHE = 'ag-shell-20261231k';
 var IMG_CACHE = 'ag-images';
 var ASSETS = [
   './',

@@ -2018,6 +2018,12 @@
     return '';
   }
 
+  /* Today as yyyy-mm-dd on the phone's own clock (Cairo). */
+  function todayISO() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
   function closeVeil() {
     if (veil) veil.hidden = true;
     editing = null;
@@ -2057,6 +2063,11 @@
       notes: el('f-notes').value.trim() || null,
       owner_name: el('f-owner').value.trim() || null
     };
+    /* تاريخ بداية التصريح هو يوم تسجيل التصريح: أي حفظ أو تصحيح لتاريخ الانتهاء
+       بيخلي البداية تاريخ النهارده. قاعدة الداتابيز بتعمل نفس الحاجة. */
+    var prevEnd = isoDate(v.permitEndRaw);
+    var nextEnd = patch.permit_end || '';
+    if (nextEnd !== prevEnd) patch.permit_start = nextEnd ? todayISO() : null;
     var dName = el('f-delegate-name').value.trim();
     var dPhone = el('f-delegate-phone').value.trim();
     var saveBtn = el('veil-save');
@@ -2064,7 +2075,11 @@
     saveBtn.disabled = true;
     msg.hidden = true;
     msg.className = 'veil-msg';
-    patchVilla(v.number, patch).then(function () {
+    patchVilla(v.number, patch).then(function (rows) {
+      var saved = Array.isArray(rows) ? rows[0] : null;
+      if (saved && Object.prototype.hasOwnProperty.call(saved, 'permit_start')) {
+        patch.permit_start = saved.permit_start || null;
+      }
       applyPatchLocally(v, patch);
       if (dName === delegateOrig.name && dPhone === delegateOrig.phone) return null;
       return saveDelegate(v.number, dName, dPhone).then(function () {
