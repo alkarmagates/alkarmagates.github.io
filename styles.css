@@ -150,6 +150,23 @@ button, input { font: inherit; color: inherit; }
   text-align: center;
 }
 
+.brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+}
+
+/* The company mark sits to the left of the name and takes the gold of the
+   surrounding theme (--gold-bright), so light and dark both read right. */
+.brand-mark {
+  width: 34px;
+  height: 29px;
+  flex: none;
+  display: block;
+  color: var(--gold-bright);
+}
+
 .brand-name {
   font-size: clamp(18px, 2.5vw, 25px);
   font-weight: 800;
@@ -655,6 +672,8 @@ tbody tr[hidden] { display: none; }
   .brand { gap: 10px; }
   .hero-img { height: 176px; object-position: 50% 62%; }
   .brand-name { letter-spacing: .22em; padding-inline-start: .22em; }
+  .brand-row { gap: 10px; }
+  .brand-mark { width: 28px; height: 24px; }
   .brand-sub { font-size: 11.5px; }
 
   /* ---- stats ---------------------------------------------------------- */

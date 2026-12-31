@@ -2294,7 +2294,19 @@
   });
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      var hadController = !!navigator.serviceWorker.controller;
+      var reloaded = false;
+      /* When a newer shell takes over, show it straight away (once). */
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController || reloaded) return;
+        reloaded = true;
+        location.reload();
+      });
+      /* Ask the network for sw.js every visit instead of trusting the browser's
+         cached copy, so a new version of the page lands the same day it ships. */
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        try { reg.update(); } catch (e) {}
+      }).catch(function () {});
     });
   }
   validSession().then(function () {
