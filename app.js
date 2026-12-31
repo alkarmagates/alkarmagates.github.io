@@ -695,6 +695,14 @@
     }, function () { flushing = false; return sent; });
   }
 
+  /* A small, always-visible mark while the page is showing saved data instead
+     of the live sheet, so an offline view never looks live. */
+  function paintSourceBadge() {
+    var b = el('src-badge');
+    if (!b) return;
+    b.hidden = (state.source === 'live');
+  }
+
   function paintNetState() {
     var q = queueList();
     pendingMap = {};
@@ -711,6 +719,7 @@
       bar.classList.remove('netbar--wait');
       return;
     }
+    paintSourceBadge();
     if (q.length) {
       var needsLogin = q.some(function (e) { return e.needsLogin; });
       text.textContent = needsLogin
@@ -755,6 +764,7 @@
   function stampUpdated() {
     var t = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }).format(new Date());
     updatedEl.textContent = 'آخر تحديث ' + t;
+    paintSourceBadge();
   }
 
   function showError(kind, detail) {
@@ -874,6 +884,7 @@
         applyCsv(cached.csv);
         state.source = 'snapshot';
         updatedEl.textContent = savedLabel(cached.at);
+        paintSourceBadge();
         applyQueuedToState();
         painted = true;
       } catch (e) { painted = false; }
@@ -892,6 +903,7 @@
         applyCsv(text);
         state.source = 'snapshot';
         updatedEl.textContent = snapshotLabel();
+        paintSourceBadge();
         applyQueuedToState();
         refreshQuietly();
       })
@@ -917,6 +929,7 @@
         var cached = readDataCache();
         if (state.source === 'snapshot') updatedEl.textContent = cached ? savedLabel(cached.at) : snapshotLabel();
         else stampUpdated();
+        paintSourceBadge();
         paintNetState();
       });
       return;
@@ -2162,6 +2175,79 @@
     setInterval(check, 60000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) check(); });
   })();
+
+  /* ------------------------------------------------------- install (PWA) */
+
+  /* Chrome offers install through beforeinstallprompt; iPhone Safari never
+     does, so it gets a short hint instead of a button that would do nothing. */
+  function setupInstall() {
+    var btn = el('install-btn');
+    var box = el('ios-install');
+    var close = el('ios-install-close');
+    var deferred = null;
+
+    function standalone() {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+             window.navigator.standalone === true;
+    }
+    function hideAll() {
+      if (btn) btn.hidden = true;
+      if (box) box.hidden = true;
+    }
+    if (standalone()) { hideAll(); return; }
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferred = e;
+      if (btn) btn.hidden = false;
+      if (box) box.hidden = true;
+    });
+
+    window.addEventListener('appinstalled', function () {
+      deferred = null;
+      hideAll();
+    });
+
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(display-mode: standalone)');
+      var onChange = function () { if (standalone()) hideAll(); };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+
+    if (btn) {
+      btn.addEventListener('click', function () {
+        if (!deferred) return;
+        btn.disabled = true;
+        var prompt = deferred;
+        deferred = null;
+        prompt.prompt();
+        var choice = prompt.userChoice || Promise.resolve();
+        choice.then(function () {
+          btn.disabled = false;
+          btn.hidden = true;
+        }, function () {
+          btn.disabled = false;
+        });
+      });
+    }
+
+    var ua = navigator.userAgent || '';
+    var isIOS = /iPad|iPhone|iPod/.test(ua) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var isSafari = isIOS && /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+    var off = false;
+    try { off = localStorage.getItem('ag-ios-install-off') === '1'; } catch (e) {}
+    if (box && isSafari && !off) {
+      setTimeout(function () { if (!standalone()) box.hidden = false; }, 2500);
+    }
+    if (close) {
+      close.addEventListener('click', function () {
+        if (box) box.hidden = true;
+        try { localStorage.setItem('ag-ios-install-off', '1'); } catch (e) {}
+      });
+    }
+  }
 
   ensureAdminToggle();
 
