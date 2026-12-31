@@ -27,8 +27,8 @@
     { key: 'total',       label: 'كل الفلل' },
     { key: 'delivered',   label: 'متسلمة' },
     { key: 'undelivered', label: 'مش متسلمة' },
-    { key: 'finishing',   label: 'تشطيب شغال' },
-    { key: 'expired',     label: 'تشطيب منتهي' },
+    { key: 'finishing',   label: 'ساري' },
+    { key: 'expired',     label: 'منتهي' },
     { key: 'violation',   label: 'مخالفة' },
     { key: 'occupied',    label: 'ساكنة' }
   ];
@@ -359,7 +359,7 @@
 
   function finishingCell(v) {
     var st = permitState(v);
-    if (st === 'valid') return pill('pill--ok', 'شغال');
+    if (st === 'valid') return pill('pill--ok', 'ساري');
     if (isExpired(v)) return pill('pill--warn', 'منتهي');
     return '<span class="empty">—</span>';
   }
