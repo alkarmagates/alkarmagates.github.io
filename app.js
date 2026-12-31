@@ -11,13 +11,14 @@
   var KNOWN_BANDS = ['100', '200', '300', '400', '500'];
   var OTHER_BAND = 'أخرى';
 
-  /* Section names, as the owner writes them: no bare numbers on the page. */
+  /* Section names: the band number as the owner writes it, no bare numbers
+     floating on their own and no spelled-out words. */
   var BAND_NAMES = {
-    '100': 'قسم فيلل الميات',
-    '200': 'قسم فيلل الميتينات',
-    '300': 'قسم فيلل التلتميات',
-    '400': 'قسم فيلل الربعميات',
-    '500': 'قسم فيلل الخمسميات',
+    '100': 'قسم فيلل 100',
+    '200': 'قسم فيلل 200',
+    '300': 'قسم فيلل 300',
+    '400': 'قسم فيلل 400',
+    '500': 'قسم فيلل 500',
     'أخرى': 'قسم أخرى'
   };
   function bandName(key) { return BAND_NAMES[key] || ('قسم ' + key); }
