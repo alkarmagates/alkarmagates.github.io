@@ -948,6 +948,45 @@
     return /^[0-9]{6}$/.test(pin);
   }
 
+  var adminOpen = (location.hash === '#admin');
+
+  function ensureAdminToggle() {
+    var wrap = document.querySelector('.utility-inner');
+    if (!wrap || el('admin-toggle')) return;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'admin-toggle';
+    b.className = 'admin-toggle';
+    b.setAttribute('aria-label', 'دخول');
+    b.setAttribute('title', 'دخول');
+    b.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8.2" r="3.5"/><path d="M4.8 19.6c1.5-3.3 4.1-5 7.2-5s5.7 1.7 7.2 5"/></svg>';
+    b.addEventListener('click', function () {
+      adminOpen = !adminOpen;
+      if (adminOpen) {
+        renderAdminBar();
+        if (!isEditor() && location.hash !== '#admin') {
+          try { history.replaceState(null, '', location.pathname + location.search + '#admin'); } catch (e) {}
+        }
+        var pinEl = el('pin-in');
+        if (pinEl) pinEl.focus();
+      }
+      applyAdminVisibility();
+    });
+    wrap.appendChild(b);
+  }
+
+  function applyAdminVisibility() {
+    var bar = el('admin-bar');
+    if (bar) bar.hidden = !adminOpen;
+    var t = el('admin-toggle');
+    if (t) t.classList.toggle('is-on', adminOpen);
+  }
+
+  function refreshAdmin() {
+    renderAdminBar();
+    applyAdminVisibility();
+  }
+
   function adminBar() {
     var bar = el('admin-bar');
     if (bar) return bar;
@@ -1742,15 +1781,18 @@
     if (v) openVeil(v);
   });
 
+  ensureAdminToggle();
+
   var footLogin = el('foot-login');
   if (footLogin) {
     footLogin.addEventListener('click', function (e) {
       e.preventDefault();
+      adminOpen = true;
       if (location.hash !== '#admin') {
         try { history.replaceState(null, '', location.pathname + location.search + '#admin'); }
         catch (err) { location.hash = '#admin'; }
       }
-      renderAdminBar();
+      refreshAdmin();
       window.scrollTo(0, 0);
       var pinEl = el('pin-in');
       if (pinEl) pinEl.focus();
@@ -1758,7 +1800,8 @@
   }
 
   window.addEventListener('hashchange', function () {
-    if (location.hash === '#admin' || location.hash === '') renderAdminBar();
+    adminOpen = (location.hash === '#admin');
+    refreshAdmin();
   });
 
   var yearEl = el('foot-year');
@@ -1769,21 +1812,21 @@
   loadPublicContacts();
   validSession().then(function () {
     publicTheme();
-    if (!isEditor()) { hasPin = null; renderAdminBar(); publicCover().then(applyCover); return load(); }
+    if (!isEditor()) { hasPin = null; refreshAdmin(); publicCover().then(applyCover); return load(); }
     publicCover().then(applyCover);
     return fetchUser().then(function (u) {
       hasPin = !!(u && u.user_metadata && u.user_metadata.has_pin);
       return rpc('my_status').then(function (blocked) {
         if (blocked) { storeSession(null); location.reload(); throw new Error('BLOCKED'); }
-        renderAdminBar();
+        refreshAdmin();
         load();
       }, function () {
-        renderAdminBar();
+        refreshAdmin();
         load();
       });
     }, function () {
       hasPin = true;
-      renderAdminBar();
+      refreshAdmin();
       load();
     });
   });
