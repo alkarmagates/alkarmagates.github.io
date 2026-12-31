@@ -1607,6 +1607,8 @@
     if (t.indexOf('bad_pin') > -1) return 'الرقم لازم 6 أرقام.';
     if (t.indexOf('bad_name') > -1) return 'اكتب الاسم.';
     if (t.indexOf('owner') > -1) return 'مش ممكن تحظر أو تشيل صاحب الموقع.';
+    if (t.indexOf('same_person') > -1) return 'ده حسابك إنت.';
+    if (t.indexOf('not_a_member') > -1) return 'الحساب ده مش موجود في القايمة.';
     if (t.indexOf('SIGNED_OUT') > -1) return 'لازم تدخل الأول.';
     return 'حصلت مشكلة، جرّب تاني.';
   }
@@ -1657,7 +1659,8 @@
       if (MY_ROLE === 'owner' && p.role !== 'owner') {
         acts = '<button class="btn btn--ghost" type="button" data-pin="' + esc(p.email) + '">تغيير الرقم</button>' +
                '<button class="btn btn--ghost" type="button" data-block="' + esc(p.email) + '" data-on="' + (p.blocked ? '0' : '1') + '">' + (p.blocked ? 'إلغاء الحظر' : 'حظر') + '</button>' +
-               '<button class="btn btn--ghost" type="button" data-del="' + esc(p.email) + '">إزالة</button>';
+               '<button class="btn btn--ghost" type="button" data-del="' + esc(p.email) + '">إزالة</button>' +
+               '<button class="btn btn--ghost" type="button" data-own="' + esc(p.email) + '">انقل الملكية</button>';
       }
       return '<li class="person" data-mail="' + esc(p.email) + '">' +
         '<div class="person-id"><span class="person-name">' + esc(p.name) + ' ' + tags + '</span>' +
@@ -1677,6 +1680,9 @@
           .then(function () { m.textContent = 'تم.'; loadPeople(); }, function (e) { m.textContent = errText(e); });
       });
     });
+    Array.prototype.forEach.call(list.querySelectorAll('[data-own]'), function (b) {
+      b.addEventListener('click', function () { askTransfer(b.getAttribute('data-own'), b.closest('li')); });
+    });
     Array.prototype.forEach.call(list.querySelectorAll('[data-del]'), function (b) {
       b.addEventListener('click', function () {
         var m = el('set-people-msg');
@@ -1685,6 +1691,29 @@
         rpc('people_remove', { p_email: b.getAttribute('data-del') })
           .then(function () { m.textContent = 'تمت الإزالة.'; loadPeople(); }, function (e) { m.textContent = errText(e); });
       });
+    });
+  }
+
+  /* Handing the site over: owner only, one person at a time, with the whole
+     consequence spelled out before it happens. */
+  function askTransfer(email, li) {
+    var p = PEOPLE.filter(function (x) { return x.email === email; })[0] || { name: '', email: email };
+    li.querySelector('.person-acts').innerHTML =
+      '<p class="set-hint" style="margin:0 0 8px;line-height:1.7">هتنقل ملكية الموقع لـ <b>' + esc(p.name) + '</b> ' +
+      '(<span dir="ltr">' + esc(p.email) + '</span>).<br>' +
+      'بعد النقل: <b>' + esc(p.name) + '</b> يبقى صاحب الموقع، وإنت تنزل لمستوى مدير — نفس صلاحيات المهندسين، من غير صلاحيات المالك.</p>' +
+      '<button class="btn" type="button" id="tr-ok">أيوة، انقل الملكية</button>' +
+      '<button class="btn btn--ghost" type="button" id="tr-no">إلغاء</button>';
+    el('tr-no').addEventListener('click', renderPeople);
+    el('tr-ok').addEventListener('click', function () {
+      var m = el('set-people-msg');
+      m.hidden = false;
+      m.textContent = 'جارٍ النقل…';
+      rpc('transfer_ownership', { p_to_email: email }).then(function () {
+        m.textContent = 'اتنقلت الملكية لـ ' + p.name + '. إنت دلوقتي مدير.';
+        loadPeople();
+        setTimeout(function () { location.reload(); }, 3000);
+      }, function (e) { m.textContent = errText(e); });
     });
   }
 
