@@ -2071,6 +2071,13 @@
       notes: el('f-notes').value.trim() || null,
       owner_name: el('f-owner').value.trim() || null
     };
+    /* ساكنة clears المخالفة and both permit dates. The database enforces the
+       same rule; this keeps the phone showing what the database will hold. */
+    if (patch.occupancy && patch.occupancy.indexOf('ساكن') !== -1) {
+      patch.violation = null;
+      patch.permit_start = null;
+      patch.permit_end = null;
+    }
     var dName = el('f-delegate-name').value.trim();
     var dPhone = el('f-delegate-phone').value.trim();
     var saveBtn = el('veil-save');
@@ -2080,8 +2087,12 @@
     msg.className = 'veil-msg';
     patchVilla(v.number, patch).then(function (rows) {
       var saved = Array.isArray(rows) ? rows[0] : null;
-      if (saved && Object.prototype.hasOwnProperty.call(saved, 'permit_start')) {
-        patch.permit_start = saved.permit_start || null;
+      /* Take the stored row back, so fields the database cleared on its own
+         (ساكنة wiping the dates and المخالفة) show as cleared straight away. */
+      if (saved) {
+        ['permit_start', 'permit_end', 'violation', 'occupancy'].forEach(function (k) {
+          if (Object.prototype.hasOwnProperty.call(saved, k)) patch[k] = saved[k] || null;
+        });
       }
       applyPatchLocally(v, patch);
       if (dName === delegateOrig.name && dPhone === delegateOrig.phone) return null;
