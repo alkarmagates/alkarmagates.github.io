@@ -951,7 +951,7 @@
   var adminOpen = (location.hash === '#admin');
 
   function ensureAdminToggle() {
-    var wrap = document.querySelector('.brand') || document.querySelector('.utility-inner');
+    var wrap = document.querySelector('.utility-actions') || document.querySelector('.utility-inner');
     if (!wrap || el('admin-toggle')) return;
     var b = document.createElement('button');
     b.type = 'button';
