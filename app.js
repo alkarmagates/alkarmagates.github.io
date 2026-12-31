@@ -711,6 +711,7 @@
     var bar = el('netbar');
     var text = el('netbar-text');
     if (!bar || !text) return;
+    paintSourceBadge();
     var offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
     if (offline) {
       text.textContent = q.length
@@ -720,7 +721,6 @@
       bar.classList.remove('netbar--wait');
       return;
     }
-    paintSourceBadge();
     if (q.length) {
       var needsLogin = q.some(function (e) { return e.needsLogin; });
       text.textContent = needsLogin
