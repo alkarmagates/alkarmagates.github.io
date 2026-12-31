@@ -551,7 +551,10 @@
   }
   function savedLabel(at) {
     var d = new Date(at);
-    return isNaN(d.getTime()) ? 'آخر بيانات محفوظة' : 'آخر بيانات محفوظة · ' + stampFmt.format(d);
+    if (isNaN(d.getTime())) return 'آخر بيانات محفوظة';
+    var day = d.getDate() + '/' + (d.getMonth() + 1);
+    var time = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: '2-digit', minute: '2-digit' }).format(d);
+    return 'آخر بيانات محفوظة · ' + day + ' · ' + time;
   }
 
   function queueList() {
