@@ -399,10 +399,10 @@
     var noOccupancy = v.occupancy !== 'occupied';
     return '<tr>' +
       '<td class="cell-villa" data-label="الفيلا"><span class="villa-num">' + esc(v.number) + '</span>' +
-        (v.owner ? '<span class="villa-owner">' + esc(v.owner) + '</span>' : '') +
+        (v.owner ? '<span class="villa-owner"><span class="name-lbl">المالك:</span> ' + esc(v.owner) + '</span>' : '') +
         (isEditor() && CONTACTS[v.number] && CONTACTS[v.number].ownerPhone
           ? '<span class="villa-phone" dir="ltr">' + esc(CONTACTS[v.number].ownerPhone) + '</span>' : '') +
-        (v.delegate ? '<span class="villa-delegate">المفوّض: ' + esc(v.delegate) + '</span>' : '') +
+        (v.delegate ? '<span class="villa-delegate"><span class="name-lbl">المفوّض:</span> ' + esc(v.delegate) + '</span>' : '') +
         (isEditor() && CONTACTS[v.number] && CONTACTS[v.number].delegatePhone
           ? '<span class="villa-phone" dir="ltr">' + esc(CONTACTS[v.number].delegatePhone) + '</span>' : '') +
         (pendingMap[v.number] ? '<span class="pending-tag">مستني النت</span>' : '') +
