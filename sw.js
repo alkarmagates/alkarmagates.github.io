@@ -1,7 +1,7 @@
 /* Alkarma Gates — keeps the page usable with no connection.
    The page itself, its styles, fonts, images and the bundled data sheet are
    stored on the phone the first time it opens. After that it opens offline. */
-var CACHE = 'ag-shell-20261231y';
+var CACHE = 'ag-shell-20270102a';
 var IMG_CACHE = 'ag-images';
 var ASSETS = [
   './',
@@ -24,10 +24,24 @@ var ASSETS = [
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
+      /* An update only lands when the phone is really online and every file
+         arrives in full. If any one of them fails, the whole new version is
+         thrown away and the one already on the phone keeps working, so a weak
+         connection can never leave a half-downloaded page behind. */
+      if (self.navigator && self.navigator.onLine === false) {
+        throw new Error('OFFLINE');
+      }
       return Promise.all(ASSETS.map(function (url) {
-        return cache.add(new Request(url, { cache: 'reload' })).catch(function () {});
-      }));
-    }).then(function () { return self.skipWaiting(); })
+        return fetch(new Request(url, { cache: 'reload' })).then(function (res) {
+          if (!res || !res.ok) throw new Error('MISSING ' + url);
+          return cache.put(url, res.clone());
+        });
+      })).then(function () {
+        return self.skipWaiting();
+      }, function (err) {
+        return caches.delete(CACHE).then(function () { throw err; });
+      });
+    })
   );
 });
 
@@ -41,24 +55,29 @@ self.addEventListener('activate', function (event) {
   );
 });
 
-/* A page load: try the network for a few seconds, fall back to the stored page. */
-function pageResponse(request, cache) {
+/* A page load: the stored copy is handed over at once so the first screen
+   paints immediately, and the network copy is fetched quietly in the
+   background to keep the stored one fresh. */
+function pageResponse(request, cache, event) {
   return cache.match('index.html', { ignoreSearch: true }).then(function (stored) {
-    return new Promise(function (resolve) {
-      var done = false;
-      var timer = setTimeout(function () {
-        if (!done) { done = true; resolve(stored); }
-      }, 3500);
-      function finish(res) {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        resolve(res || stored);
-      }
-      fetch(request).then(function (res) {
-        if (res && res.ok) cache.put('index.html', res.clone());
-        finish(res);
-      }).catch(function () { finish(stored); });
+    var network = fetch(request).then(function (res) {
+      if (res && res.ok) cache.put('index.html', res.clone());
+      return res;
+    });
+    if (stored) {
+      event.waitUntil(network.catch(function () {}));
+      return stored;
+    }
+    return network.catch(function () {
+      return new Response(
+        '<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<body style="font:16px/1.7 system-ui;padding:28px;text-align:center;background:#0a1018;color:#edf0ea">' +
+        '<h1 style="font-size:18px">مفيش نت دلوقتي</h1>' +
+        '<p>افتح الموقع مرة واحدة والنت شغال، وبعد كده هيفتح من الموبايل من غير نت.</p>' +
+        '</body></html>',
+        { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      );
     });
   });
 }
@@ -72,7 +91,7 @@ self.addEventListener('fetch', function (event) {
 
   if (request.mode === 'navigate') {
     event.respondWith(caches.open(CACHE).then(function (cache) {
-      return pageResponse(request, cache);
+      return pageResponse(request, cache, event);
     }));
     return;
   }
@@ -84,7 +103,8 @@ self.addEventListener('fetch', function (event) {
           if (res && res.ok) cache.put(request, res.clone());
           return res;
         }).catch(function () { return stored; });
-        return stored || network;
+        if (stored) { event.waitUntil(network.catch(function () {})); return stored; }
+        return network;
       });
     }));
     return;
