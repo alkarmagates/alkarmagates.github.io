@@ -134,10 +134,11 @@
     violation:   ['مخالفة', 'المخالفة'],
     occupancy:   ['السكن', 'سكن', 'الإقامة'],
     notes:       ['ملاحظات', 'ملاحظة', 'تعليقات'],
-    owner:       ['اسم المالك', 'المالك', 'مالك', 'owner', 'owner_name']
+    owner:       ['اسم المالك', 'المالك', 'مالك', 'owner', 'owner_name'],
+    delegate:    ['اسم المفوّض', 'اسم المفوض', 'المفوّض', 'المفوض', 'delegate', 'delegate_name']
   };
 
-  var FIELD_ORDER = ['number', 'band', 'delivery', 'finishing', 'permitStart', 'permitEnd', 'violation', 'occupancy', 'notes', 'owner'];
+  var FIELD_ORDER = ['number', 'band', 'delivery', 'finishing', 'permitStart', 'permitEnd', 'violation', 'occupancy', 'notes', 'owner', 'delegate'];
 
   function mapHeader(headerRow) {
     var normed = headerRow.map(norm);
@@ -323,6 +324,7 @@
         occupancyRaw: cell(r, 'occupancy'),
         notes: cell(r, 'notes'),
         owner: cell(r, 'owner'),
+        delegate: cell(r, 'delegate'),
         searchKey: norm(number).replace(/\s+/g, '').toLowerCase()
       });
     });
@@ -398,11 +400,11 @@
     return '<tr>' +
       '<td class="cell-villa" data-label="الفيلا"><span class="villa-num">' + esc(v.number) + '</span>' +
         (v.owner ? '<span class="villa-owner">' + esc(v.owner) + '</span>' : '') +
-        (isEditor() && DELEGATES[v.number]
-          ? '<span class="villa-delegate">المفوّض: ' + esc(DELEGATES[v.number].name || '—') +
-            (DELEGATES[v.number].phone ? ' · <span dir="ltr">' + esc(DELEGATES[v.number].phone) + '</span>' : '') +
-            '</span>'
-          : '') +
+        (isEditor() && CONTACTS[v.number] && CONTACTS[v.number].ownerPhone
+          ? '<span class="villa-phone" dir="ltr">' + esc(CONTACTS[v.number].ownerPhone) + '</span>' : '') +
+        (v.delegate ? '<span class="villa-delegate">المفوّض: ' + esc(v.delegate) + '</span>' : '') +
+        (isEditor() && CONTACTS[v.number] && CONTACTS[v.number].delegatePhone
+          ? '<span class="villa-phone" dir="ltr">' + esc(CONTACTS[v.number].delegatePhone) + '</span>' : '') +
         (pendingMap[v.number] ? '<span class="pending-tag">مستني النت</span>' : '') +
         (isEditor() ? '<button class="edit-btn" type="button" data-villa="' + esc(v.number) + '" aria-label="تعديل الفيلا ' + esc(v.number) + '">✎</button>' : '') +
       '</td>' +
@@ -636,6 +638,7 @@
     v.occupancy = classifyOccupancy(v.occupancyRaw);
     v.notes = patch.notes || '';
     if (Object.prototype.hasOwnProperty.call(patch, 'owner_name')) v.owner = patch.owner_name || '';
+    if (Object.prototype.hasOwnProperty.call(patch, 'delegate_name')) v.delegate = patch.delegate_name || '';
   }
 
   /* Re-apply edits that have not reached the server yet, so they stay on screen. */
@@ -990,20 +993,20 @@
      ends after this many minutes without any use. */
   var IDLE_LOCK_MINUTES = 30;
 
-  var COLS = ['villa', 'band', 'delivery', 'permit_start', 'permit_end', 'finishing', 'violation', 'occupancy', 'notes', 'owner_name'];
-  var CSV_HEAD = 'رقم الفيلا,القسم,التسليم,تصريح بداية,تصريح نهاية,حالة التشطيب,مخالفة,السكن,ملاحظات,اسم المالك';
+  var COLS = ['villa', 'band', 'delivery', 'permit_start', 'permit_end', 'finishing', 'violation', 'occupancy', 'notes', 'owner_name', 'delegate_name'];
+  var CSV_HEAD = 'رقم الفيلا,القسم,التسليم,تصريح بداية,تصريح نهاية,حالة التشطيب,مخالفة,السكن,ملاحظات,اسم المالك,اسم المفوّض';
 
-  /* The delegate's name and number are private: they live in their own table,
-     are fetched only with a signed-in token, and are never written to the
-     phone's storage, so an unsigned visitor never receives them at all. */
-  var DELEGATES = {};
+  /* Phone numbers are private: they live in their own table, are fetched only
+     with a signed-in token, and are never written to the phone's storage, so
+     an unsigned visitor never receives them at all. */
+  var CONTACTS = {};
 
   var session = null;
   var veil = null;
   var editing = null;
   /* What the delegate fields held when the form opened, so an untouched pair
      is never written back (and an unloaded pair can never delete a record). */
-  var delegateOrig = { name: '', phone: '' };
+  var contactOrig = { ownerPhone: '', delegatePhone: '' };
 
   function csvCell(v) {
     var t = v == null ? '' : String(v);
@@ -1043,7 +1046,7 @@
   function storeSession(s) {
     session = s;
     if (!s) {
-      DELEGATES = {};
+      CONTACTS = {};
       if (state && state.total) { renderBands(); applyFilters(); }
     }
     try {
@@ -1137,47 +1140,44 @@
   }
 
   /* Private delegate records: only ever requested with the manager's token. */
-  function loadDelegates() {
+  function loadContacts() {
     if (!isEditor()) return Promise.resolve();
     return validSession().then(function (s) {
       if (!s) return null;
-      return fetch(SB_URL + '/rest/v1/villa_delegates?select=villa,name,phone', {
+      return fetch(SB_URL + '/rest/v1/villa_contacts?select=villa,owner_phone,delegate_phone', {
         cache: 'no-store',
         headers: authHeaders()
       }).then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
       }).then(function (rows) {
-        DELEGATES = {};
+        CONTACTS = {};
         (rows || []).forEach(function (r) {
           if (!r || !r.villa) return;
-          DELEGATES[r.villa] = { name: r.name || '', phone: r.phone || '' };
+          CONTACTS[r.villa] = { ownerPhone: r.owner_phone || '', delegatePhone: r.delegate_phone || '' };
         });
         if (state.total) { renderBands(); applyFilters(); }
       });
-    }).catch(function () { /* no delegate data on screen beats a broken page */ });
+    }).catch(function () { /* no private numbers on screen beats a broken page */ });
   }
 
-  function saveDelegate(villa, name, phone) {
+  function saveContacts(villa, ownerPhone, delegatePhone) {
     return validSession().then(function (s) {
       if (!s) throw new Error('SIGNED_OUT');
-      var url = SB_URL + '/rest/v1/villa_delegates';
-      if (!name && !phone) {
-        return fetch(url + '?villa=eq.' + encodeURIComponent(villa), {
-          method: 'DELETE',
-          headers: authHeaders()
-        });
-      }
-      return fetch(url, {
+      return fetch(SB_URL + '/rest/v1/villa_contacts', {
         method: 'POST',
         headers: authHeaders({
           'Content-Type': 'application/json',
           Prefer: 'resolution=merge-duplicates,return=minimal'
         }),
-        body: JSON.stringify({ villa: villa, name: name || null, phone: phone || null })
+        body: JSON.stringify({
+          villa: villa,
+          owner_phone: ownerPhone || null,
+          delegate_phone: delegatePhone || null
+        })
       });
     }).then(function (r) {
-      if (r && !r.ok) throw new Error('DELEGATE_NOT_SAVED');
+      if (r && !r.ok) throw new Error('CONTACTS_NOT_SAVED');
     });
   }
 
@@ -2090,9 +2090,10 @@
           '<option value="">—</option><option value="ساكنة">ساكنة</option>' +
         '</select></label>' +
         '<label class="fld fld--wide"><span>ملاحظات</span><textarea id="f-notes" rows="3"></textarea></label>' +
+        '<label class="fld"><span>اسم المفوّض</span><input id="f-delegate-name" type="text" autocomplete="off"></label>' +
         '<div class="fld-group">' +
-          '<p class="fld-group-title">المفوّض <span class="fld-group-note">بيانات خاصة، متشوفش إلا للداخلين</span></p>' +
-          '<label class="fld"><span>اسم المفوّض</span><input id="f-delegate-name" type="text" autocomplete="off"></label>' +
+          '<p class="fld-group-title">أرقام التليفون <span class="fld-group-note">بتظهر للداخلين بس، مش للزوار</span></p>' +
+          '<label class="fld"><span>تليفون المالك</span><input id="f-owner-phone" type="tel" dir="ltr" inputmode="tel" autocomplete="off"></label>' +
           '<label class="fld"><span>تليفون المفوّض</span><input id="f-delegate-phone" type="tel" dir="ltr" inputmode="tel" autocomplete="off"></label>' +
         '</div>' +
         '<p class="veil-msg" id="veil-msg" hidden></p>' +
@@ -2126,18 +2127,16 @@
     el('veil-villa').textContent = v.number;
     el('f-delivery').value = v.deliveryRaw || 'مش متسلمة';
     el('f-owner').value = v.owner || '';
-    var dg = DELEGATES[v.number] || { name: '', phone: '' };
-    el('f-delegate-name').value = dg.name || '';
-    el('f-delegate-phone').value = dg.phone || '';
-    delegateOrig = { name: dg.name || '', phone: dg.phone || '' };
+    var ct = CONTACTS[v.number] || { ownerPhone: '', delegatePhone: '' };
+    el('f-delegate-name').value = v.delegate || '';
+    el('f-owner-phone').value = ct.ownerPhone || '';
+    el('f-delegate-phone').value = ct.delegatePhone || '';
+    contactOrig = { ownerPhone: ct.ownerPhone || '', delegatePhone: ct.delegatePhone || '' };
     el('f-start').value = isoDate(v.permitStartRaw);
     el('f-end').value = isoDate(v.permitEndRaw);
     el('f-violation').value = v.violation === 'yes' ? 'مخالفة' : '';
     el('f-occupancy').value = v.occupancy === 'occupied' ? 'ساكنة' : '';
     el('f-notes').value = v.notes || '';
-    /* Delegate names and numbers are the owner's alone. */
-    var dgBox = veil.querySelector('.fld-group');
-    if (dgBox) dgBox.style.display = (MY_ROLE === 'owner') ? '' : 'none';
     var msg = el('veil-msg');
     msg.hidden = true;
     msg.className = 'veil-msg';
@@ -2165,7 +2164,9 @@
       patch.permit_end = null;
     }
     var dName = el('f-delegate-name').value.trim();
+    var oPhone = el('f-owner-phone').value.trim();
     var dPhone = el('f-delegate-phone').value.trim();
+    patch.delegate_name = dName || null;
     var saveBtn = el('veil-save');
     var msg = el('veil-msg');
     saveBtn.disabled = true;
@@ -2181,13 +2182,11 @@
         });
       }
       applyPatchLocally(v, patch);
-      if (MY_ROLE !== 'owner') return null;
-      if (dName === delegateOrig.name && dPhone === delegateOrig.phone) return null;
-      return saveDelegate(v.number, dName, dPhone).then(function () {
-        if (dName || dPhone) DELEGATES[v.number] = { name: dName, phone: dPhone };
-        else delete DELEGATES[v.number];
+      if (oPhone === contactOrig.ownerPhone && dPhone === contactOrig.delegatePhone) return null;
+      return saveContacts(v.number, oPhone, dPhone).then(function () {
+        CONTACTS[v.number] = { ownerPhone: oPhone, delegatePhone: dPhone };
       }, function () {
-        throw new Error('DELEGATE_PENDING');
+        throw new Error('CONTACTS_PENDING');
       });
     }).then(function () {
       saveBtn.disabled = false;
@@ -2196,11 +2195,11 @@
       renderBands();
       applyFilters();
     }, function (err) {
-      if (String(err && err.message) === 'DELEGATE_PENDING') {
+      if (String(err && err.message) === 'CONTACTS_PENDING') {
         saveBtn.disabled = false;
         msg.hidden = false;
         msg.className = 'veil-msg veil-msg--wait';
-        msg.textContent = 'بيانات الفيلا اتحفظت. بيانات المفوّض لوحدها محتاجة نت، اضغط حفظ تاني لما النت يرجع.';
+        msg.textContent = 'بيانات الفيلا اتحفظت. أرقام التليفون لوحدها محتاجة نت، اضغط حفظ تاني لما النت يرجع.';
         renderBands();
         applyFilters();
         return;
@@ -2407,17 +2406,17 @@
         if (blocked) { storeSession(null); location.reload(); throw new Error('BLOCKED'); }
         refreshAdmin();
         load();
-        loadDelegates();
+        loadContacts();
       }, function () {
         refreshAdmin();
         load();
-        loadDelegates();
+        loadContacts();
       });
     }, function () {
       hasPin = true;
       refreshAdmin();
       load();
-      loadDelegates();
+      loadContacts();
     });
   });
 })();
