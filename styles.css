@@ -559,6 +559,15 @@ tbody tr[hidden] { display: none; }
 }
 
 /* Manager only: the delegate's name and number, never rendered for a visitor. */
+.villa-phone {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .3px;
+}
+
 .villa-delegate {
   display: block;
   margin-top: 3px;
